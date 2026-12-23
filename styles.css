@@ -1,0 +1,38 @@
+/* JobVault. Node colours can be overridden with a CSS snippet, e.g.
+   body { --jobvault-rejected: #c0392b; --jobvault-in-progress: #f39c12; }
+   (one variable per node label, lower-case, spaces → dashes). */
+
+.jobvault-flow { margin: 0.5em 0; }
+.jobvault-empty { color: var(--text-muted); font-size: var(--font-ui-small); }
+.jobvault-svg { display: block; overflow: visible; }
+
+.jobvault-link { fill-opacity: 0.3; cursor: pointer; transition: fill-opacity 120ms ease; }
+.jobvault-link.is-hot { fill-opacity: 0.6; }
+.jobvault-link.is-dim { fill-opacity: 0.07; }
+.jobvault-node { cursor: pointer; }
+
+.jobvault-label { font-family: var(--font-interface); font-size: 12px; fill: var(--text-normal); pointer-events: none; }
+.jobvault-name { font-weight: 600; }
+.jobvault-count { fill: var(--text-muted); font-variant-numeric: tabular-nums; }
+.jobvault-halo { paint-order: stroke; stroke: var(--background-primary); stroke-width: 3px; stroke-linejoin: round; }
+
+.jobvault-tip {
+  position: fixed; z-index: var(--layer-tooltip, 1000); pointer-events: none;
+  display: none;
+  min-width: 220px; max-width: 420px; padding: 8px 10px;
+  background: var(--background-secondary); color: var(--text-normal);
+  border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m, 8px);
+  box-shadow: var(--shadow-s); font-family: var(--font-interface); font-size: var(--font-ui-small);
+}
+.jobvault-tip.is-visible { display: block; }
+.jobvault-tip-head { display: flex; justify-content: space-between; gap: 16px; font-weight: 600; margin-bottom: 6px; }
+.jobvault-tip-count { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.jobvault-tip-row + .jobvault-tip-row { margin-top: 3px; }
+.jobvault-tip-line { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+.jobvault-tip-co { font-weight: 600; }
+.jobvault-tip-role { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-muted); }
+.jobvault-tip-hint { color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.jobvault-tip-log { margin: 1px 0 5px; color: var(--text-muted); font-size: var(--font-ui-smaller); line-height: 1.35; }
+.jobvault-tip-more { margin-top: 6px; color: var(--text-faint); }
+
+.jobvault-muted { color: var(--text-muted); font-size: var(--font-ui-small); }

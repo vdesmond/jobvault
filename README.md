@@ -1,0 +1,131 @@
+# JobVault
+
+An Obsidian plugin for a job search kept as plain notes: one folder per application, one note per folder with the status in its properties and a dated log at the bottom. JobVault draws a live Sankey diagram of where every application went, and adds a few commands so updating a status or booking an interview is one step instead of three edits.
+
+![The application flow, hovering the "Withdrawn" outcome](docs/hover.png)
+
+## The flow
+
+Put this code block in any note (the **Open application flow** command creates one for you):
+
+````markdown
+```jobvault-flow
+```
+````
+
+Every application with an applied date follows a path through the stages it reached:
+
+**Applied → Interview → Offer → outcome**
+
+and branches off at the stage where it stopped: rejected, ghosted or withdrawn straight after applying, after interviews, or after an offer (a declined offer stays visible as *Offer → Withdrawn*). Applications still open end in **Waiting**, **In progress** or **Open**.
+
+- **Hover** a node or a band: the applications in it, with a hint (rounds done or the next interview, days waiting, offer date). For a small outcome group it also shows the log line that explains the outcome, such as the rejection email.
+- **Hovering** lights up the whole path of those applications.
+- **Click** opens the note, or a menu when there are several.
+
+The diagram redraws by itself whenever an application note changes. There is nothing to regenerate.
+
+## How a note looks
+
+```
+current-jobs/
+  Acme Radio - Firmware Intern (Lyon)/
+    job description.md
+    resume/…
+```
+
+```markdown
+---
+company: Acme Radio
+role: Firmware Intern
+status: interview
+applied: 2026-11-10
+offered:
+interview_1: 2026-12-07T11:30:00
+interview_2: 2026-12-16T10:00:00
+meeting: "https://…"
+prep: true
+url: "https://…"
+---
+
+The listing text…
+
+## Log
+
+- 2026-11-10 applied
+- 2026-12-07 hiring manager screen
+- 2026-12-16 two technical interviews
+```
+
+Rules the plugin relies on:
+
+- An application **reached the interview stage** if any `interview_N` is set, or its status is `interview` or `offer`.
+- It **reached the offer stage** if `offered` is set or its status is `offer`. Keep `offered` when the status moves on, so a declined or withdrawn offer still shows as one.
+- The **log** is a list of `- YYYY-MM-DD text` lines under its heading, and that heading is the last section of the note: commands append there.
+
+Folder names, the note name, statuses, property names and the log heading are all settings.
+
+## Commands
+
+All of them act on the application of the note you have open, or ask you to pick one.
+
+| Command | What it does |
+| --- | --- |
+| **Update status** | Sets the status and appends a dated log line (your note, or "status → x"). The first time an application becomes `applied` or `offer`, it also fills `applied` or `offered`. |
+| **Add interview** | Fills the next free `interview_N` with the date and time, the meeting link, sets the status to interview (unless there is already an offer), creates an interview prep note and appends a log line. |
+| **New application** | Creates the folder (named from a pattern you can preview) and the note from your template, and can copy files such as a résumé from an earlier application to tailor. |
+| **Stale applications** | Lists applications still at `applied` with no log activity for 30 days (configurable), each with *Open* and *Ghosted* buttons. |
+| **Open application flow** | Opens (or creates) the note with the diagram. Also on the ribbon. |
+
+The commands edit properties line by line instead of rewriting the YAML, so your own formatting, quoting and comments stay as they are.
+
+## Settings
+
+| Setting | Default |
+| --- | --- |
+| Applications folder | `current-jobs` |
+| Application note | `job description.md` |
+| Template (`{{date}}` = today) | `templates/job description.md`, or a built-in one if it does not exist |
+| Folder name pattern | `{company} - {role} ({location})` |
+| Log heading | `Log` |
+| Statuses | `saved, applied, oa, interview, offer, rejected, ghosted, withdrawn` |
+| Status meanings | applied = waiting, interview, offer, ghosted, new = saved |
+| Properties | `status`, `company`, `role`, `location`, `country`, `url`, `applied`, `offered`, `interview_` (prefix), `meeting`, `prep` |
+| Files copied by *New application* | `resume.tex`, `Makefile` from the `resume` subfolder |
+| Stale after | 30 days |
+
+### Colours
+
+Each node colour is a CSS variable named after its label, so a [CSS snippet](https://help.obsidian.md/snippets) can change it:
+
+```css
+body {
+  --jobvault-rejected: #c0392b;
+  --jobvault-in-progress: #f39c12;
+}
+```
+
+## Install
+
+Not in the community plugin list yet. Either:
+
+- **BRAT**: install [BRAT](https://github.com/TfTHacker/obsidian42-brat), then *Add beta plugin* → `vdesmond/jobvault`.
+- **Manually**: download `main.js`, `manifest.json` and `styles.css` from the latest [release](https://github.com/vdesmond/jobvault/releases) into `<vault>/.obsidian/plugins/jobvault/`, then enable JobVault under *Settings → Community plugins*.
+
+## Development
+
+```sh
+npm install
+npm test          # unit tests for the flow model and the note edits
+npm run dev       # rebuild main.js on change
+npm run build     # type-check + production bundle
+JOBVAULT_VAULT=/path/to/vault npm run deploy   # build and copy into a vault
+```
+
+Releases: `npm version patch` (updates `manifest.json` and `versions.json`), push the tag, and the release workflow attaches the files to a draft release.
+
+`src/model.ts` (flow model), `src/edits.ts` (note edits) and `src/dates.ts` do not import Obsidian and are covered by the tests in `tests/`, which run on a fictional job search (`tests/fixtures.ts`, also used for the screenshot).
+
+## License
+
+MIT

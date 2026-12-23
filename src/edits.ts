@@ -1,0 +1,77 @@
+// Line-level edits of a note's frontmatter and log. The YAML is never re-serialized, so the
+// user's own formatting (quoting, lists, comments) is left exactly as it was.
+
+interface Bounds {
+  start: number;
+  end: number;
+}
+
+/** Character range of the frontmatter body (between the `---` lines), or null. */
+export function fmBounds(text: string): Bounds | null {
+  if (!text.startsWith("---\n")) return null;
+  const end = text.indexOf("\n---", 3);
+  return end < 0 ? null : { start: 4, end: end + 1 };
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** A scalar as YAML: dates, booleans, numbers and plain words bare, anything else JSON-quoted. */
+export function yamlValue(v: string | number | boolean): string {
+  if (typeof v === "boolean" || typeof v === "number") return String(v);
+  const s = String(v);
+  if (s === "") return "";
+  if (/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?)?$/.test(s)) return s;
+  if (/^(true|false|null|yes|no|on|off|~)$/i.test(s) || /^[-+]?\d/.test(s)) return JSON.stringify(s);
+  if (/^[\p{L}][^:#"'\n[\]{}]*$/u.test(s) && !/\s$/.test(s)) return s;
+  return JSON.stringify(s);
+}
+
+/** True if the frontmatter has `key:` with a non-empty value on the same line. */
+export function fmHas(text: string, key: string): boolean {
+  const b = fmBounds(text);
+  return !!b && new RegExp(`^${escapeRe(key)}:[ \\t]*\\S`, "m").test(text.slice(b.start, b.end));
+}
+
+/**
+ * Set a top-level scalar key. An existing `key:` line is replaced in place; otherwise the line is
+ * inserted after the first key of `after` that exists (skipping its indented continuation lines),
+ * or at the end of the frontmatter.
+ */
+export function setKey(text: string, key: string, value: string | number | boolean, after: string[] = []): string {
+  const b = fmBounds(text);
+  if (!b) throw new Error("the note has no frontmatter");
+  const fm = text.slice(b.start, b.end);
+  const line = `${key}: ${yamlValue(value)}`.trimEnd();
+  const re = new RegExp(`^${escapeRe(key)}:.*$`, "m");
+  let out: string;
+  if (re.test(fm)) {
+    out = fm.replace(re, () => line);
+  } else {
+    const lines = fm.split("\n");
+    let idx = -1;
+    for (const a of after) {
+      idx = lines.findIndex((l) => l.startsWith(a + ":"));
+      if (idx >= 0) break;
+    }
+    if (idx >= 0) {
+      let j = idx + 1;
+      while (j < lines.length && /^(\s|-\s)/.test(lines[j])) j++;
+      lines.splice(j, 0, line);
+    } else {
+      lines.splice(lines[lines.length - 1] === "" ? lines.length - 1 : lines.length, 0, line);
+    }
+    out = lines.join("\n");
+  }
+  return text.slice(0, b.start) + out + text.slice(b.end);
+}
+
+/** Append `- <date> <msg>` to the log, which is the last section of the note (created if missing). */
+export function appendLog(text: string, heading: string, date: string, msg: string): string {
+  const body = text.replace(/\s*$/, "");
+  const hasLog = new RegExp(`^#+ ${escapeRe(heading)}[ \\t]*$`, "m").test(body);
+  const sep = hasLog ? "\n" : `\n\n## ${heading}\n\n`;
+  return `${body}${sep}- ${date} ${msg.replace(/\s+/g, " ").trim()}\n`;
+}
+
+/** Fill `{{date}}` placeholders of a template. */
+export const fillTemplate = (template: string, date: string) => template.replace(/\{\{date\}\}/g, date);

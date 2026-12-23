@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest";
+import { appendLog, fillTemplate, fmHas, setKey, yamlValue } from "../src/edits";
+
+const NOTE = `---
+company: Acme
+role: "Radio Intern (F/H)"
+status: applied
+applied: 2026-11-30
+interview_1:
+meeting:
+prep: false
+tags:
+  - wireless
+  - 5g
+---
+
+# Radio Intern
+
+Body text.
+
+## Log
+
+- 2026-11-30 applied
+`;
+
+describe("setKey", () => {
+  it("replaces an existing key in place and leaves every other line alone", () => {
+    const out = setKey(NOTE, "status", "interview");
+    expect(out).toBe(NOTE.replace("status: applied", "status: interview"));
+  });
+
+  it("fills an empty key", () => {
+    expect(setKey(NOTE, "interview_1", "2027-01-14T09:30:00")).toContain("\ninterview_1: 2027-01-14T09:30:00\n");
+  });
+
+  it("inserts a missing key after the anchor, skipping list items", () => {
+    const a = setKey(NOTE, "offered", "2026-12-23", ["applied"]);
+    expect(a).toContain("applied: 2026-11-30\noffered: 2026-12-23\ninterview_1:");
+    const b = setKey(NOTE, "source", "referral", ["tags"]);
+    expect(b).toContain("  - 5g\nsource: referral\n---");
+  });
+
+  it("appends at the end of the frontmatter without an anchor", () => {
+    expect(setKey(NOTE, "rating", 4)).toContain("  - 5g\nrating: 4\n---");
+  });
+
+  it("does not match keys that only share a prefix", () => {
+    const t = NOTE.replace("interview_1:", "interview_1: 2026-12-01T10:00:00\ninterview_10: x");
+    expect(fmHas(t, "interview_1")).toBe(true);
+    expect(setKey(t, "interview_1", "2026-12-02T10:00:00")).toContain("interview_10: x");
+  });
+
+  it("refuses a note without frontmatter", () => {
+    expect(() => setKey("# no frontmatter", "a", "b")).toThrow();
+  });
+});
+
+describe("yamlValue", () => {
+  it("quotes only what YAML would misread", () => {
+    expect(yamlValue("2026-12-23")).toBe("2026-12-23");
+    expect(yamlValue("Corvid Space Systems")).toBe("Corvid Space Systems");
+    expect(yamlValue("https://example.com/job?id=1#x")).toBe('"https://example.com/job?id=1#x"');
+    expect(yamlValue("6G Research")).toBe('"6G Research"');
+    expect(yamlValue("yes")).toBe('"yes"');
+    expect(yamlValue(true)).toBe("true");
+    expect(yamlValue("Role: senior")).toBe('"Role: senior"');
+  });
+});
+
+describe("fmHas", () => {
+  it("is true only for keys with a value", () => {
+    expect(fmHas(NOTE, "applied")).toBe(true);
+    expect(fmHas(NOTE, "meeting")).toBe(false);
+    expect(fmHas(NOTE, "offered")).toBe(false);
+  });
+});
+
+describe("appendLog", () => {
+  it("appends to the log at the end of the note", () => {
+    expect(appendLog(NOTE, "Log", "2026-12-23", "status → interview")).toBe(NOTE + "- 2026-12-23 status → interview\n");
+  });
+
+  it("creates the log section when it is missing", () => {
+    expect(appendLog("---\na: 1\n---\n\nText\n", "Log", "2026-12-23", "x")).toBe("---\na: 1\n---\n\nText\n\n## Log\n\n- 2026-12-23 x\n");
+  });
+
+  it("keeps the line on one line", () => {
+    expect(appendLog(NOTE, "Log", "2026-12-23", "two\nlines")).toMatch(/- 2026-12-23 two lines\n$/);
+  });
+});
+
+it("fills {{date}} in templates", () => {
+  expect(fillTemplate("- {{date}} saved listing\n{{date}}", "2026-12-23")).toBe("- 2026-12-23 saved listing\n2026-12-23");
+});
