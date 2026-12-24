@@ -26,7 +26,6 @@ export class JobVaultSettingTab extends PluginSettingTab {
     text("Applications folder", "One subfolder per application.", () => s.jobsFolder, (v) => (s.jobsFolder = v || DEFAULT_SETTINGS.jobsFolder));
     text("Application note", "Name of the tracking note inside each application folder.", () => s.noteName, (v) => (s.noteName = v || DEFAULT_SETTINGS.noteName));
     text("Template", "Template for new application notes. {{date}} becomes today. Leave empty for a built-in one.", () => s.templatePath, (v) => (s.templatePath = v));
-    text("Flow note", "Note opened by \"Open application flow\".", () => s.flowNote, (v) => (s.flowNote = v || DEFAULT_SETTINGS.flowNote));
     text("Folder name pattern", "Name of a new application folder. Placeholders: {company} {role} {location}.", () => s.folderPattern, (v) => (s.folderPattern = v || DEFAULT_SETTINGS.folderPattern));
     text("Log heading", "Heading of the dated log list (\"- YYYY-MM-DD …\"). It must be the last section of the note.", () => s.logHeading, (v) => (s.logHeading = v || DEFAULT_SETTINGS.logHeading));
     text("Interview prep note", "Created by \"Add interview\" in the application folder.", () => s.prepNoteName, (v) => (s.prepNoteName = v || DEFAULT_SETTINGS.prepNoteName));

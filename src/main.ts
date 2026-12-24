@@ -1,26 +1,32 @@
 import { Keymap, Menu, Notice, Plugin, Setting, TFile, TFolder, debounce, normalizePath, type TAbstractFile } from "obsidian";
 import { daysSince, longDateTime, parseDate, shortDate, today } from "./dates";
 import { appendLog, fillTemplate, fmHas, setKey } from "./edits";
-import { FlowView } from "./flow-view";
-import { folderName, has, lastActivity, makeJob, type Job } from "./model";
+import { FlowBlock, FlowItemView, VIEW_TYPE, fill, type FlowRenderer } from "./flow-view";
+import { folderName, has, hint, lastActivity, makeJob, outcomeLabel, type Job } from "./model";
 import { FormModal, JobSuggest, StaleModal, textField, type StaleItem } from "./modals";
 import { withDefaults, type JobVaultSettings } from "./settings";
 import { JobVaultSettingTab } from "./settings-tab";
 
-const FLOW_BLOCK = "jobvault-flow";
 
 export default class JobVaultPlugin extends Plugin {
   settings!: JobVaultSettings;
-  views = new Set<FlowView>();
+  views = new Set<FlowRenderer>();
+  private statusEl!: HTMLElement;
+  private statusFolder: string | null = null;
 
   async onload() {
     await this.loadSettings();
     this.addSettingTab(new JobVaultSettingTab(this.app, this));
-    this.registerMarkdownCodeBlockProcessor(FLOW_BLOCK, (_src, el, ctx) => ctx.addChild(new FlowView(el, this)));
+    this.registerView(VIEW_TYPE, (leaf) => new FlowItemView(leaf, this));
+    this.registerMarkdownCodeBlockProcessor("jobvault-flow", (_src, el, ctx) => ctx.addChild(new FlowBlock(el, this)));
 
     const refresh = debounce(() => this.refreshViews(), 400, true);
     const inJobs = (path: string) => path.startsWith(this.root() + "/");
-    this.registerEvent(this.app.metadataCache.on("changed", (f) => inJobs(f.path) && f.name === this.settings.noteName && refresh()));
+    this.registerEvent(this.app.metadataCache.on("changed", (f) => {
+      if (!inJobs(f.path) || f.name !== this.settings.noteName) return;
+      refresh();
+      if (this.appFolderOf(f.path) === this.statusFolder) void this.updateStatusBar();
+    }));
     this.registerEvent(this.app.vault.on("delete", (f) => inJobs(f.path) && refresh()));
     this.registerEvent(this.app.vault.on("rename", (f, old) => (inJobs(f.path) || inJobs(old)) && refresh()));
     this.app.workspace.onLayoutReady(refresh);
@@ -32,6 +38,35 @@ export default class JobVaultPlugin extends Plugin {
     this.registerEvent(ref);
 
     this.addRibbonIcon("waypoints", "Open application flow", () => this.openFlow());
+
+    // Status bar: the status of the application the active note belongs to; click to update it.
+    this.statusEl = this.addStatusBarItem();
+    this.statusEl.addClass("jobvault-status", "mod-clickable");
+    this.statusEl.setAttribute("aria-label", "Update status");
+    this.statusEl.setAttribute("data-tooltip-position", "top");
+    this.statusEl.hide();
+    this.registerDomEvent(this.statusEl, "click", async () => {
+      const job = this.statusFolder && (await this.jobByFolder(this.statusFolder));
+      if (job) this.statusModal(job);
+    });
+    this.registerEvent(this.app.workspace.on("file-open", () => void this.updateStatusBar()));
+    this.app.workspace.onLayoutReady(() => void this.updateStatusBar());
+
+    // File explorer: actions on an application's folder or its files, and on the applications folder.
+    this.registerEvent(this.app.workspace.on("file-menu", (menu, file) => {
+      if (file.path === this.root()) {
+        menu.addItem((i) => i.setSection("action").setTitle("New application").setIcon("plus").onClick(() => void this.newApplication()));
+        return;
+      }
+      const folder = this.appFolderOf(file.path);
+      if (!folder) return;
+      const run = (fn: (job: Job) => void) => async () => {
+        const job = await this.jobByFolder(folder);
+        if (job) fn(job);
+      };
+      menu.addItem((i) => i.setSection("action").setTitle("Update status").setIcon("tag").onClick(run((j) => this.statusModal(j))));
+      menu.addItem((i) => i.setSection("action").setTitle("Add interview").setIcon("calendar-plus").onClick(run((j) => this.interviewModal(j))));
+    }));
     this.addCommand({ id: "open-flow", name: "Open application flow", callback: () => this.openFlow() });
     this.addCommand({ id: "new-application", name: "New application", callback: () => this.newApplication() });
     this.addCommand({ id: "update-status", name: "Update status", callback: () => this.withJob((j) => this.statusModal(j)) });
@@ -76,6 +111,42 @@ export default class JobVaultPlugin extends Plugin {
     return jobs;
   }
 
+  /** The application folder a vault path belongs to (the folder itself or anything inside it), or null. */
+  private appFolderOf(path: string | undefined): string | null {
+    const root = this.root();
+    if (!path || !path.startsWith(root + "/")) return null;
+    const folder = path.slice(root.length + 1).split("/")[0];
+    const note = this.app.vault.getAbstractFileByPath(normalizePath(`${root}/${folder}/${this.settings.noteName}`));
+    return note instanceof TFile ? folder : null;
+  }
+
+  private async jobByFolder(folder: string): Promise<Job | null> {
+    const file = this.app.vault.getAbstractFileByPath(normalizePath(`${this.root()}/${folder}/${this.settings.noteName}`));
+    if (!(file instanceof TFile)) return null;
+    const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
+    return makeJob(folder, file.path, fm, await this.app.vault.cachedRead(file), this.settings);
+  }
+
+  private async updateStatusBar() {
+    const folder = this.appFolderOf(this.app.workspace.getActiveFile()?.path);
+    this.statusFolder = folder;
+    const job = folder ? await this.jobByFolder(folder) : null;
+    if (folder !== this.statusFolder) return; // a newer update is running
+    const el = this.statusEl;
+    el.empty();
+    if (!job) return el.hide();
+    const s = this.settings;
+    const status = String(job.fm[s.fields.status] ?? "").trim() || s.newStatus;
+    const dot = el.createSpan({ cls: "jobvault-status-dot" });
+    dot.setCssStyles({ backgroundColor: fill(outcomeLabel(status, s)) });
+    el.createSpan({ text: status });
+    if (status === s.interviewStatus) {
+      const h = hint(job, "In progress", s);
+      if (h !== "invited") el.createSpan({ cls: "jobvault-status-hint", text: ` · ${h}` });
+    }
+    el.show();
+  }
+
   private fileOf(job: Job): TFile {
     const f = this.app.vault.getAbstractFileByPath(job.path);
     if (!(f instanceof TFile)) throw new Error(`${job.path} no longer exists`);
@@ -103,11 +174,15 @@ export default class JobVaultPlugin extends Plugin {
     menu.showAtMouseEvent(e);
   }
 
-  private async openFlow() {
-    const path = normalizePath(this.settings.flowNote);
-    let file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) file = await this.app.vault.create(path, "```" + FLOW_BLOCK + "\n```\n");
-    await this.app.workspace.getLeaf(false).openFile(file as TFile);
+  /** Show the flow tab: the open one if there is one, else a new tab. */
+  async openFlow() {
+    const { workspace } = this.app;
+    let leaf = workspace.getLeavesOfType(VIEW_TYPE)[0];
+    if (!leaf) {
+      leaf = workspace.getLeaf("tab");
+      await leaf.setViewState({ type: VIEW_TYPE, active: true });
+    }
+    await workspace.revealLeaf(leaf);
   }
 
   // ---------- status ----------
@@ -177,7 +252,7 @@ export default class JobVaultPlugin extends Plugin {
 
   // ---------- new application ----------
 
-  private async newApplication() {
+  async newApplication() {
     const s = this.settings;
     const jobs = (await this.loadJobs()).sort(this.byRecent);
     const v = { company: "", role: "", location: "", country: "", url: "", from: "" };
@@ -258,7 +333,7 @@ export default class JobVaultPlugin extends Plugin {
 
   // ---------- stale ----------
 
-  private async stale() {
+  async stale() {
     const s = this.settings;
     const items: StaleItem[] = (await this.loadJobs())
       .filter((j) => String(j.fm[s.fields.status] ?? "").trim() === s.appliedStatus)

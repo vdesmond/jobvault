@@ -1,5 +1,6 @@
-// The ```jobvault-flow``` code block: a live Sankey of the applications.
-import { MarkdownRenderChild } from "obsidian";
+// The live Sankey of the applications: a dedicated view (its own tab) and the optional
+// ```jobvault-flow``` code block, both drawn by FlowRenderer.
+import { ItemView, MarkdownRenderChild, type WorkspaceLeaf } from "obsidian";
 import type JobVaultPlugin from "./main";
 import { buildFlow, colorVar, hint, lastActivity, rankNodes, reason, type Flow, type FlowNode, type Job } from "./model";
 
@@ -9,9 +10,9 @@ const FALLBACK: Record<string, string> = {
   Waiting: "#8ab6e8", "In progress": "#f5b56e", Open: "#80cc94",
   Rejected: "#d9534f", Ghosted: "#9a7550", Withdrawn: "#9466d2", Saved: "#9e9e9e", Oa: "#d4ac0d",
 };
-const fill = (label: string) => `var(${colorVar(label)}, ${FALLBACK[label] ?? "#8a8a8a"})`;
+export const fill = (label: string) => `var(${colorVar(label)}, ${FALLBACK[label] ?? "#8a8a8a"})`;
 
-const H = 380, TOP = 6, BOTTOM = 6, LEFT = 2, RIGHT = 104, NODE_W = 10, GAP = 20, TIP_MAX = 15;
+const BLOCK_H = 380, MIN_H = 300, TOP = 6, BOTTOM = 6, LEFT = 2, RIGHT = 104, NODE_W = 10, GAP = 20, TIP_MAX = 15;
 
 function svgEl<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>, parent?: Element) {
   const el = activeDocument.createElementNS(SVG, tag);
@@ -26,31 +27,38 @@ interface Placed {
   h: number;
 }
 
-export class FlowView extends MarkdownRenderChild {
+export const VIEW_TYPE = "jobvault-flow";
+
+/** Draws the Sankey into an element and keeps it in sync with the notes and the element size. */
+export class FlowRenderer {
   private jobs: Job[] | null = null;
   private flow: Flow | null = null;
   private linkEls = new Map<string, SVGPathElement>();
   private tip!: HTMLDivElement;
   private ro!: ResizeObserver;
   private lastW = 0;
+  private lastH = 0;
 
-  constructor(el: HTMLElement, private plugin: JobVaultPlugin) {
-    super(el);
-  }
+  /** fill: use the element's full height (the view); otherwise a fixed height (the code block). */
+  constructor(private containerEl: HTMLElement, private plugin: JobVaultPlugin, private fill = false) {}
 
-  onload() {
+  mount() {
     this.plugin.views.add(this);
     this.containerEl.addClass("jobvault-flow");
     this.tip = activeDocument.body.createDiv({ cls: "jobvault-tip" });
     this.ro = new ResizeObserver(() => {
-      const w = this.containerEl.clientWidth;
-      if (w && Math.abs(w - this.lastW) > 4) this.draw();
+      const w = this.containerEl.clientWidth, h = this.height();
+      if (w && (Math.abs(w - this.lastW) > 4 || Math.abs(h - this.lastH) > 4)) this.draw();
     });
     this.ro.observe(this.containerEl);
     void this.refresh();
   }
 
-  onunload() {
+  private height() {
+    return this.fill ? Math.max(MIN_H, this.containerEl.clientHeight) : BLOCK_H;
+  }
+
+  unmount() {
     this.plugin.views.delete(this);
     this.ro.disconnect();
     this.tip.remove();
@@ -66,14 +74,18 @@ export class FlowView extends MarkdownRenderChild {
     const s = this.plugin.settings;
     const el = this.containerEl;
     const W = Math.max(480, el.clientWidth || 700);
+    const H = this.height();
     this.lastW = W;
+    this.lastH = H;
     this.tip.removeClass("is-visible");
     this.linkEls.clear();
     el.empty();
 
     const flow = (this.flow = buildFlow(this.jobs, s));
     if (!flow.nodes.length) {
-      el.createDiv({ cls: "jobvault-empty", text: "No applications with an applied date yet." });
+      const empty = el.createDiv({ cls: "jobvault-empty" });
+      empty.createDiv({ text: "No applications with an applied date yet." });
+      empty.createDiv({ cls: "jobvault-muted", text: `Looking in ${s.jobsFolder}/<application>/${s.noteName}. Change this in the plugin settings.` });
       return;
     }
 
@@ -177,5 +189,53 @@ export class FlowView extends MarkdownRenderChild {
     if (x + w > win.innerWidth - 8) x = e.clientX - w - pad;
     if (y + h > win.innerHeight - 8) y = Math.max(8, e.clientY - h - pad);
     tip.setCssStyles({ left: `${x}px`, top: `${y}px` });
+  }
+}
+
+/** The ```jobvault-flow``` code block. */
+export class FlowBlock extends MarkdownRenderChild {
+  private renderer: FlowRenderer;
+  constructor(el: HTMLElement, plugin: JobVaultPlugin) {
+    super(el);
+    this.renderer = new FlowRenderer(el, plugin);
+  }
+  onload() {
+    this.renderer.mount();
+  }
+  onunload() {
+    this.renderer.unmount();
+  }
+}
+
+/** The application flow in its own tab. */
+export class FlowItemView extends ItemView {
+  private renderer: FlowRenderer | null = null;
+
+  constructor(leaf: WorkspaceLeaf, private plugin: JobVaultPlugin) {
+    super(leaf);
+  }
+
+  getViewType() {
+    return VIEW_TYPE;
+  }
+  getDisplayText() {
+    return "Application flow";
+  }
+  getIcon() {
+    return "waypoints";
+  }
+
+  async onOpen() {
+    this.addAction("hourglass", "Stale applications", () => void this.plugin.stale());
+    this.addAction("plus", "New application", () => void this.plugin.newApplication());
+    this.contentEl.empty();
+    this.contentEl.addClass("jobvault-view");
+    this.renderer = new FlowRenderer(this.contentEl.createDiv({ cls: "jobvault-view-chart" }), this.plugin, true);
+    this.renderer.mount();
+  }
+
+  async onClose() {
+    this.renderer?.unmount();
+    this.renderer = null;
   }
 }

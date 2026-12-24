@@ -6,12 +6,7 @@ An Obsidian plugin for a job search kept as plain notes: one folder per applicat
 
 ## The flow
 
-Put this code block in any note (the **Open application flow** command creates one for you):
-
-````markdown
-```jobvault-flow
-```
-````
+Click the ribbon icon or run **Open application flow**: the diagram opens in its own tab, like the graph view, and fills it. The tab header has two buttons, **New application** and **Stale applications**.
 
 Every application with an applied date follows a path through the stages it reached:
 
@@ -24,6 +19,13 @@ and branches off at the stage where it stopped: rejected, ghosted or withdrawn s
 - **Click** opens the note, or a menu when there are several.
 
 The diagram redraws by itself whenever an application note changes. There is nothing to regenerate.
+
+To put the diagram inside a note as well, add an empty code block:
+
+````markdown
+```jobvault-flow
+```
+````
 
 ## How a note looks
 
@@ -75,7 +77,9 @@ All of them act on the application of the note you have open, or ask you to pick
 | **Add interview** | Fills the next free `interview_N` with the date and time, the meeting link, sets the status to interview (unless there is already an offer), creates an interview prep note and appends a log line. |
 | **New application** | Creates the folder (named from a pattern you can preview) and the note from your template, and can copy files such as a résumé from an earlier application to tailor. |
 | **Stale applications** | Lists applications still at `applied` with no log activity for 30 days (configurable), each with *Open* and *Ghosted* buttons. |
-| **Open application flow** | Opens (or creates) the note with the diagram. Also on the ribbon. |
+| **Open application flow** | Opens the diagram in its own tab, or switches to it. Also on the ribbon. |
+
+The same actions are on the right-click menu of an application folder (or any file in it) in the file explorer, and **New application** on the applications folder itself. When the open note belongs to an application, the status bar shows its status, with the next interview date if there is one; click it to update the status.
 
 The commands edit properties line by line instead of rewriting the YAML, so your own formatting, quoting and comments stay as they are.
 

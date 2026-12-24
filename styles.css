@@ -3,7 +3,11 @@
    (one variable per node label, lower-case, spaces → dashes). */
 
 .jobvault-flow { margin: 0.5em 0; }
-.jobvault-empty { color: var(--text-muted); font-size: var(--font-ui-small); }
+.jobvault-empty { color: var(--text-muted); font-family: var(--font-interface); font-size: var(--font-ui-small); line-height: 1.5; }
+.jobvault-view { display: flex; flex-direction: column; padding: var(--size-4-6) var(--size-4-8); }
+.jobvault-view-chart { flex: 1; min-height: 0; margin: 0; }
+.jobvault-view-chart .jobvault-empty { margin: auto; text-align: center; max-width: 360px; }
+.jobvault-view-chart:has(.jobvault-empty) { display: flex; }
 .jobvault-svg { display: block; overflow: visible; }
 
 .jobvault-link { fill-opacity: 0.3; cursor: pointer; transition: fill-opacity 120ms ease; }
@@ -36,3 +40,7 @@
 .jobvault-tip-more { margin-top: 6px; color: var(--text-faint); }
 
 .jobvault-muted { color: var(--text-muted); font-size: var(--font-ui-small); }
+
+.jobvault-status { display: inline-flex; align-items: center; gap: 6px; }
+.jobvault-status-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.jobvault-status-hint { color: var(--text-faint); }

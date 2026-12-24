@@ -22,8 +22,6 @@ export interface JobVaultSettings {
   noteName: string;
   /** Template for new tracking notes; `{{date}}` becomes today. Empty or missing: a built-in default. */
   templatePath: string;
-  /** Note opened by "Open application flow". */
-  flowNote: string;
   /** Folder name of a new application. Placeholders: {company} {role} {location}. */
   folderPattern: string;
   /** Heading (without #) of the dated log list; it must be the last section of the note. */
@@ -50,7 +48,6 @@ export const DEFAULT_SETTINGS: JobVaultSettings = {
   jobsFolder: "current-jobs",
   noteName: "job description.md",
   templatePath: "templates/job description.md",
-  flowNote: "application-flow.md",
   folderPattern: "{company} - {role} ({location})",
   logHeading: "Log",
   statuses: ["saved", "applied", "oa", "interview", "offer", "rejected", "ghosted", "withdrawn"],
