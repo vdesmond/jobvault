@@ -2,7 +2,7 @@
 
 An Obsidian plugin for a job search kept as plain notes: one folder per application, one note per folder with the status in its properties and a dated log at the bottom. JobVault draws a live Sankey diagram of where every application went, and adds a few commands so updating a status or booking an interview is one step instead of three edits.
 
-![The application flow, hovering the "Withdrawn" outcome](docs/hover.png)
+![The application flow, hovering an outcome](docs/hover.png)
 
 ## The flow
 
@@ -10,9 +10,9 @@ Click the ribbon icon or run **Open application flow**: the diagram opens in its
 
 Every application with an applied date follows a path through the stages it reached:
 
-**Applied → Interview → Offer → outcome**
+**Applied → OA → Interview → Offer → outcome**
 
-and branches off at the stage where it stopped: rejected, ghosted or withdrawn straight after applying, after interviews, or after an offer (a declined offer stays visible as *Offer → Withdrawn*). Applications still open end in **Waiting**, **In progress** or **Open**.
+skipping the stages it never had, and branches off where it stopped: rejected or ghosted straight after applying, after interviews, or after an offer (*Offer → Declined*). The stages and outcomes are [yours to define](#stages-and-outcomes). Applications still open end in **Waiting**, **In progress** or **Open**.
 
 - **Hover** a node or a band: the applications in it, with a hint (rounds done or the next interview, days waiting, offer date). For a small outcome group it also shows the log line that explains the outcome, such as the rejection email.
 - **Hovering** lights up the whole path of those applications.
@@ -61,11 +61,11 @@ The listing text…
 
 Rules the plugin relies on:
 
-- An application **reached the interview stage** if any `interview_N` is set, or its status is `interview` or `offer`.
-- It **reached the offer stage** if `offered` is set or its status is `offer`. Keep `offered` when the status moves on, so a declined or withdrawn offer still shows as one.
+- An application **reached a stage** if the stage's property is set (`offered`, any `interview_N`, …) or its status is that stage's right now. Keep the property when the status moves on.
+- Only applications with an `applied` date are drawn.
 - The **log** is a list of `- YYYY-MM-DD text` lines under its heading, and that heading is the last section of the note: commands append there.
 
-Folder names, the note name, statuses, property names and the log heading are all settings.
+Folder names, the note name, the log heading, the stages with their statuses and properties, and the outcomes are settings. The other property names (`company`, `role`, `url`, …) are fixed.
 
 ## Commands
 
@@ -73,10 +73,10 @@ All of them act on the application of the note you have open, or ask you to pick
 
 | Command | What it does |
 | --- | --- |
-| **Update status** | Sets the status and appends a dated log line (your note, or "status → x"). The first time an application becomes `applied` or `offer`, it also fills `applied` or `offered`. |
-| **Add interview** | Fills the next free `interview_N` with the date and time, the meeting link, sets the status to interview (unless there is already an offer), creates an interview prep note and appends a log line. |
+| **Update status** | Sets the status and appends a dated log line (your note, or "status → x"). The first time an application reaches a stage, it also fills that stage's date (for a stage with rounds, only if you ask). |
+| **Add interview** | Fills the next free `interview_N` with the date and time, the meeting link, sets the status to interview (unless it is already at a later stage), creates an interview prep note and appends a log line. Works for any stage with rounds, such as an OA. |
 | **New application** | Creates the folder (named from a pattern you can preview) and the note from your template, and can copy files such as a résumé from an earlier application to tailor. |
-| **Stale applications** | Lists applications still at `applied` with no log activity for 30 days (configurable), each with *Open* and *Ghosted* buttons. |
+| **Stale applications** | Lists applications still at the first stage with no log activity for 30 days (configurable), each with *Open* and *Mark ghosted* buttons. |
 | **Open application flow** | Opens the diagram in its own tab, or switches to it. Also on the ribbon. |
 
 The same actions are on the right-click menu of an application folder (or any file in it) in the file explorer, and **New application** on the applications folder itself. When the open note belongs to an application, the status bar shows its status, with the next interview date if there is one; click it to update the status.
@@ -92,11 +92,27 @@ The commands edit properties line by line instead of rewriting the YAML, so your
 | Template (`{{date}}` = today) | `templates/job description.md`, or a built-in one if it does not exist |
 | Folder name pattern | `{company} - {role} ({location})` |
 | Log heading | `Log` |
-| Statuses | `saved, applied, oa, interview, offer, rejected, ghosted, withdrawn` |
-| Status meanings | applied = waiting, interview, offer, ghosted, new = saved |
-| Properties | `status`, `company`, `role`, `location`, `country`, `url`, `applied`, `offered`, `interview_` (prefix), `meeting`, `prep` |
+| Before applying | `saved` (the first one is the status of a new application) |
+| Outcomes | `rejected, ghosted, declined, rescinded, withdrawn` |
+| Stale applications are marked | `ghosted` |
+| Stages | Applied, OA, Interview, Offer (see below) |
 | Files copied by *New application* | `resume.tex`, `Makefile` from the `resume` subfolder |
 | Stale after | 30 days |
+
+### Stages and outcomes
+
+The pipeline is yours to define. **Stages** are the columns of the flow, in order; add, remove, rename or move them. The defaults:
+
+| Stage | Status | Property | Label while there | Rounds |
+| --- | --- | --- | --- | --- |
+| Applied | `applied` | `applied` | Waiting | no |
+| OA (online assessment) | `oa` | `oa_1`, `oa_2`, … | OA pending | yes |
+| Interview | `interview` | `interview_1`, `interview_2`, … | In progress | yes |
+| Offer | `offer` | `offered` | Open | no |
+
+The status only says where an application is now; the property records that it got there, so the stage stays in the flow after the status moves on. A stage with rounds can be drawn as one column or as one per round.
+
+**Outcomes** are any words you like for how an application ends. The defaults separate an offer you turned down (`declined`), an offer the company took back (`rescinded`) and dropping out yourself (`withdrawn`), but nothing depends on those words.
 
 ### Colours
 

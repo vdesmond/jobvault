@@ -1,6 +1,6 @@
 // The flow model: applications → stage paths → Sankey nodes and links. Pure, no Obsidian imports.
 import { daysSince, isoMinute, shortDate } from "./dates";
-import type { JobVaultSettings } from "./settings";
+import { FIELDS, type JobVaultSettings, type Stage } from "./settings";
 
 export type Frontmatter = Record<string, unknown>;
 
@@ -20,10 +20,21 @@ export interface Job {
   logs: LogEntry[];
 }
 
-export interface FlowNode {
+/** One step of an application's path: a stage it reached, or where it is now (still open, or an outcome). */
+export interface Step {
+  kind: "stage" | "open" | "outcome";
+  label: string;
+  /** Index in the configured stages (stage and open steps). */
+  stage?: number;
+  /** Round number, when the stage is drawn as one column per round. */
+  round?: number;
+  /** Status behind an outcome. */
+  status?: string;
+}
+
+export interface FlowNode extends Step {
   id: string;
   col: number;
-  label: string;
   jobs: Job[];
   in: FlowLink[];
   out: FlowLink[];
@@ -40,10 +51,6 @@ export interface Flow {
   nodes: FlowNode[];
   links: FlowLink[];
 }
-
-export const STAGE = { applied: "Applied", interview: "Interview", offer: "Offer" } as const;
-const OPEN_LABEL = { applied: "Waiting", interview: "In progress", offer: "Open" } as const;
-const ORDER = ["Applied", "Interview", "Offer", "Open", "In progress", "Waiting", "Rejected", "Ghosted", "Withdrawn"];
 
 export const has = (v: unknown) => v !== null && v !== undefined && String(v).trim() !== "";
 const str = (v: unknown) => (has(v) ? String(v).trim() : "");
@@ -94,113 +101,138 @@ export function makeJob(folder: string, path: string, fm: Frontmatter | undefine
     folder,
     path,
     fm: front,
-    company: str(front[s.fields.company]) || g.company || folder,
-    role: g.role || str(front[s.fields.role]),
+    company: str(front[FIELDS.company]) || g.company || folder,
+    role: g.role || str(front[FIELDS.role]),
     logs: parseLogs(text, s.logHeading),
   };
 }
 
-export function interviewDates(fm: Frontmatter, prefix: string): string[] {
-  const re = new RegExp(`^${escapeRe(prefix)}(\\d+)$`);
+/** The dates recorded for a stage: one per round, or the single date. Empty if there is no record of it. */
+export function stageDates(fm: Frontmatter, stage: Stage): string[] {
+  if (!stage.rounds) return has(fm[stage.property]) ? [str(fm[stage.property])] : [];
+  const re = new RegExp(`^${escapeRe(stage.property)}(\\d+)$`);
   return Object.keys(fm)
     .map((k) => ({ k, m: k.match(re) }))
     .filter((x) => x.m && has(fm[x.k]))
     .sort((a, b) => +a.m![1] - +b.m![1])
-    .map((x) => String(fm[x.k]));
+    .map((x) => str(fm[x.k]));
 }
 
+export const statusOf = (job: Job): string => str(job.fm[FIELDS.status]);
+
+/** Index of the stage a status stands for, or -1 (not applied yet, or an outcome). */
+export const stageIndex = (status: string, s: JobVaultSettings) => s.stages.findIndex((x) => x.status === status);
+
+export const hasApplied = (job: Job, s: JobVaultSettings) => stageDates(job.fm, s.stages[0]).length > 0;
+
 export const lastActivity = (job: Job, s: JobVaultSettings): string =>
-  [str(job.fm[s.fields.applied]), ...job.logs.map((l) => l.date)].filter(Boolean).sort().pop() ?? "";
+  [...stageDates(job.fm, s.stages[0]), ...job.logs.map((l) => l.date)].sort().pop() ?? "";
 
 // ---------- flow ----------
 
-/** Path of one application: Applied → [Interview] → [Offer] → outcome (from the current status). */
-export function stagesOf(job: Job, s: JobVaultSettings): string[] {
-  const st = str(job.fm[s.fields.status]) || s.appliedStatus;
-  const offered = has(job.fm[s.fields.offered]) || st === s.offerStatus;
-  const interviewed = offered || st === s.interviewStatus || interviewDates(job.fm, s.fields.interviewPrefix).length > 0;
-  const path: string[] = [STAGE.applied];
-  if (interviewed) path.push(STAGE.interview);
-  if (offered) path.push(STAGE.offer);
-  path.push(outcomeLabel(st, s));
-  return path;
+/** Where a status puts an application: still open at a stage, or an outcome. */
+export function endStep(status: string, s: JobVaultSettings): Step {
+  const stage = stageIndex(status, s);
+  return stage >= 0
+    ? { kind: "open", stage, label: s.stages[stage].openLabel }
+    : { kind: "outcome", status, label: cap(status) };
 }
 
-export function outcomeLabel(status: string, s: JobVaultSettings): string {
-  if (status === s.appliedStatus) return OPEN_LABEL.applied;
-  if (status === s.interviewStatus) return OPEN_LABEL.interview;
-  if (status === s.offerStatus) return OPEN_LABEL.offer;
-  return cap(status);
+/**
+ * Path of one application: the stages there is evidence for (a recorded date, or being there now),
+ * in the configured order, then where it is now. Stages without evidence are skipped.
+ */
+export function pathOf(job: Job, s: JobVaultSettings): Step[] {
+  const end = endStep(statusOf(job) || s.stages[0].status, s);
+  const path: Step[] = [];
+  s.stages.forEach((x, stage) => {
+    const n = stageDates(job.fm, x).length || (end.stage === stage ? 1 : 0);
+    if (!n) return;
+    if (!x.rounds || !x.splitRounds) path.push({ kind: "stage", stage, label: x.label });
+    else for (let round = 1; round <= n; round++) path.push({ kind: "stage", stage, round, label: `${x.label} ${round}` });
+  });
+  return [...path, end];
 }
 
 export function buildFlow(jobs: Job[], s: JobVaultSettings): Flow {
+  const paths = jobs.filter((j) => hasApplied(j, s)).map((job) => ({ job, path: pathOf(job, s) }));
+
+  // A stage has the same column for everyone; stages nobody reached take no space.
+  const width = s.stages.map(() => 0);
+  for (const { path } of paths)
+    for (const p of path) if (p.kind === "stage") width[p.stage!] = Math.max(width[p.stage!], p.round ?? 1);
+  const start = width.map((_, i) => width.slice(0, i).reduce((a, b) => a + b, 0));
+
   const nodes = new Map<string, FlowNode>();
   const links = new Map<string, FlowLink>();
-  const node = (col: number, label: string) => {
-    const id = `${col}|${label}`;
-    let n = nodes.get(id);
-    if (!n) nodes.set(id, (n = { id, col, label, jobs: [], in: [], out: [] }));
-    return n;
-  };
-  for (const job of jobs) {
-    if (!has(job.fm[s.fields.applied])) continue;
+  for (const { job, path } of paths) {
     let prev: FlowNode | null = null;
-    stagesOf(job, s).forEach((label, col) => {
-      const n = node(col, label);
+    for (const step of path) {
+      const col: number = step.kind === "stage" ? start[step.stage!] + (step.round ?? 1) - 1 : prev!.col + 1;
+      const id = `${col}|${step.kind}|${step.stage ?? step.status}`;
+      let n = nodes.get(id);
+      if (!n) nodes.set(id, (n = { ...step, id, col, jobs: [], in: [], out: [] }));
       n.jobs.push(job);
       if (prev) {
-        const id = `${prev.id}->${n.id}`;
-        let l = links.get(id);
+        const lid = `${prev.id}->${id}`;
+        let l = links.get(lid);
         if (!l) {
-          l = { id, source: prev, target: n, jobs: [] };
-          links.set(id, l);
+          l = { id: lid, source: prev, target: n, jobs: [] };
+          links.set(lid, l);
           prev.out.push(l);
           n.in.push(l);
         }
         l.jobs.push(job);
       }
       prev = n;
-    });
+    }
   }
   return { nodes: [...nodes.values()], links: [...links.values()] };
 }
 
-/** Within a column: stages that continue first, then outcomes in a fixed order. */
-export const rankNodes = (a: FlowNode, b: FlowNode) =>
-  Number(b.out.length > 0) - Number(a.out.length > 0) ||
-  (ORDER.indexOf(a.label) + 1 || 99) - (ORDER.indexOf(b.label) + 1 || 99) ||
-  a.label.localeCompare(b.label);
+/** Order within a column: the stage, then open applications (furthest first), then outcomes as configured. */
+export function rankNodes(s: JobVaultSettings) {
+  const rank = (n: FlowNode) => {
+    if (n.kind === "stage") return -1;
+    if (n.kind === "open") return s.stages.length - n.stage!;
+    const i = s.outcomes.indexOf(n.status!);
+    return 1000 + (i < 0 ? s.outcomes.length : i);
+  };
+  return (a: FlowNode, b: FlowNode) => rank(a) - rank(b) || a.label.localeCompare(b.label);
+}
 
 // ---------- hover details ----------
 
+/** Words that explain common outcomes and stages in a log line; any other status is searched by its own name. */
 const REASON: Record<string, RegExp> = {
-  Rejected: /reject|not (be )?(moving|move) forward|unfortunately|went to (another|a) candidate/i,
-  Withdrawn: /withdr|declin|pulled/i,
-  Ghosted: /ghost/i,
-  Open: /offer|selected|proposal/i,
+  rejected: /reject|not (be )?(moving|move) forward|unfortunately|went to (another|a) candidate/i,
+  ghosted: /ghost/i,
+  declined: /declin|turned down/i,
+  rescinded: /rescind|pulled|withdr|not (be )?(moving|move) forward/i,
+  withdrawn: /withdr|declin|pulled/i,
+  offer: /offer|selected|proposal/i,
 };
 
-/** For an outcome, the latest log line that explains it, else the latest line. */
-export function reason(job: Job, label: string): LogEntry | undefined {
-  const re = REASON[label];
-  const hit = re ? [...job.logs].reverse().find((l) => re.test(l.text)) : undefined;
-  return hit ?? job.logs[job.logs.length - 1];
+/** The latest log line that explains where an application ended up, else the latest line. */
+export function reason(job: Job): LogEntry | undefined {
+  const status = statusOf(job);
+  const re = REASON[status] ?? new RegExp(escapeRe(status), "i");
+  return [...job.logs].reverse().find((l) => re.test(l.text)) ?? job.logs[job.logs.length - 1];
 }
 
 /** Short right-aligned hint for an application listed under a node. */
-export function hint(job: Job, label: string, s: JobVaultSettings, now = new Date()): string {
-  const fm = job.fm;
-  if (label === STAGE.interview || label === OPEN_LABEL.interview) {
-    const ds = interviewDates(fm, s.fields.interviewPrefix);
-    const next = ds.find((d) => d >= isoMinute(now));
+export function hint(job: Job, at: Step, s: JobVaultSettings, now = new Date()): string {
+  if (at.kind === "outcome") return shortDate(reason(job)?.date ?? lastActivity(job, s));
+  const stage = s.stages[at.stage!];
+  const dates = stageDates(job.fm, stage);
+  if (at.round) return shortDate(dates[at.round - 1]) || "no date yet";
+  if (stage.rounds) {
+    const next = dates.find((d) => d >= isoMinute(now));
     if (next) return `next ${shortDate(next)}`;
-    return ds.length ? `${ds.length} round${ds.length > 1 ? "s" : ""}` : "invited";
+    return dates.length ? `${dates.length} round${dates.length > 1 ? "s" : ""}` : "no date yet";
   }
-  if (label === STAGE.offer || label === OPEN_LABEL.offer) return `offered ${shortDate(fm[s.fields.offered])}`.trim();
-  if (label === OPEN_LABEL.applied) return `${shortDate(fm[s.fields.applied])} · ${daysSince(fm[s.fields.applied], now)}d`;
-  if (label === STAGE.applied) return shortDate(fm[s.fields.applied]);
-  const r = reason(job, label);
-  return shortDate(r ? r.date : lastActivity(job, s));
+  const date = shortDate(dates[0]);
+  return at.kind === "open" && at.stage === 0 && date ? `${date} · ${daysSince(dates[0], now)}d` : date;
 }
 
 /** CSS custom property name for a node colour: --jobvault-in-progress etc. */

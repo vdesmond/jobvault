@@ -2,29 +2,32 @@
 // ```jobvault-flow``` code block, both drawn by FlowRenderer.
 import { ItemView, MarkdownRenderChild, type WorkspaceLeaf } from "obsidian";
 import type JobVaultPlugin from "./main";
+import { layoutFlow, NODE_W } from "./layout";
 import { buildFlow, colorVar, hint, lastActivity, rankNodes, reason, type Flow, type FlowNode, type Job } from "./model";
 
 const SVG = "http://www.w3.org/2000/svg";
 const FALLBACK: Record<string, string> = {
-  Applied: "#4a90d9", Interview: "#ef8a2b", Offer: "#3fa35b",
-  Waiting: "#8ab6e8", "In progress": "#f5b56e", Open: "#80cc94",
-  Rejected: "#d9534f", Ghosted: "#9a7550", Withdrawn: "#9466d2", Saved: "#9e9e9e", Oa: "#d4ac0d",
+  Applied: "#4a90d9", OA: "#d4ac0d", Interview: "#ef8a2b", Offer: "#3fa35b",
+  Waiting: "#8ab6e8", "OA pending": "#e6cb5c", "In progress": "#f5b56e", Open: "#80cc94",
+  Rejected: "#d9534f", Ghosted: "#9a7550", Declined: "#9466d2", Rescinded: "#c2568f", Withdrawn: "#7d86a8", Saved: "#9e9e9e",
 };
-export const fill = (label: string) => `var(${colorVar(label)}, ${FALLBACK[label] ?? "#8a8a8a"})`;
+/** Colours for labels of the user's own: picked by name, so a label keeps its colour. */
+const PALETTE = ["#4fa8a0", "#b07cc6", "#c98b3c", "#6f8fd6", "#c96f6f", "#7fa650"];
+function fallback(label: string): string {
+  const base = label.replace(/ \d+$/, ""); // "Interview 2" looks like "Interview"
+  let h = 0;
+  for (const c of base) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return FALLBACK[base] ?? PALETTE[h % PALETTE.length];
+}
+export const fill = (label: string) => `var(${colorVar(label)}, ${fallback(label)})`;
 
-const BLOCK_H = 380, MIN_H = 300, TOP = 6, BOTTOM = 6, LEFT = 2, RIGHT = 104, NODE_W = 10, GAP = 20, TIP_MAX = 15;
+const BLOCK_H = 380, MIN_H = 300, TIP_MAX = 15;
 
 function svgEl<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>, parent?: Element) {
   const el = activeDocument.createElementNS(SVG, tag);
   for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
   parent?.appendChild(el);
   return el;
-}
-
-interface Placed {
-  x: number;
-  y: number;
-  h: number;
 }
 
 export const VIEW_TYPE = "jobvault-flow";
@@ -84,48 +87,23 @@ export class FlowRenderer {
     const flow = (this.flow = buildFlow(this.jobs, s));
     if (!flow.nodes.length) {
       const empty = el.createDiv({ cls: "jobvault-empty" });
-      empty.createDiv({ text: "No applications with an applied date yet." });
+      empty.createDiv({ text: `No applications with "${s.stages[0].property}${s.stages[0].rounds ? "1" : ""}" set yet.` });
       empty.createDiv({ cls: "jobvault-muted", text: `Looking in ${s.jobsFolder}/<application>/${s.noteName}. Change this in the plugin settings.` });
       return;
     }
 
-    // Layout: fixed columns by stage depth, nodes stacked top-down, one scale for all columns.
-    const ncol = Math.max(...flow.nodes.map((n) => n.col)) + 1;
-    const cols = Array.from({ length: ncol }, (_, c) => flow.nodes.filter((n) => n.col === c).sort(rankNodes));
-    const k = Math.min(...cols.map((ns) => (H - TOP - BOTTOM - GAP * (ns.length - 1)) / ns.reduce((a, n) => a + n.jobs.length, 0)));
-    const dx = (W - LEFT - RIGHT - NODE_W) / Math.max(1, ncol - 1);
-    const pos = new Map<FlowNode, Placed>();
-    cols.forEach((ns, c) => {
-      let y = TOP;
-      for (const n of ns) {
-        const h = Math.max(2, n.jobs.length * k);
-        pos.set(n, { x: LEFT + c * dx, y, h });
-        y += h + GAP;
-      }
-    });
-    const sy = new Map<string, number>(), ty = new Map<string, number>();
-    for (const n of flow.nodes) {
-      let y = pos.get(n)!.y;
-      for (const l of [...n.out].sort((a, b) => pos.get(a.target)!.y - pos.get(b.target)!.y)) { sy.set(l.id, y); y += l.jobs.length * k; }
-      y = pos.get(n)!.y;
-      for (const l of [...n.in].sort((a, b) => pos.get(a.source)!.y - pos.get(b.source)!.y)) { ty.set(l.id, y); y += l.jobs.length * k; }
-    }
-    const usedH = Math.ceil(Math.max(...[...pos.values()].map((p) => p.y + p.h)) + BOTTOM);
-
-    const svg = svgEl("svg", { class: "jobvault-svg", width: W, height: usedH, viewBox: `0 0 ${W} ${usedH}` });
+    const layout = layoutFlow(flow, W, H, rankNodes(s));
+    const svg = svgEl("svg", { class: "jobvault-svg", width: W, height: layout.height, viewBox: `0 0 ${W} ${layout.height}` });
     const gLinks = svgEl("g", {}, svg), gNodes = svgEl("g", {}, svg), gText = svgEl("g", {}, svg);
 
     for (const l of flow.links) {
-      const x0 = pos.get(l.source)!.x + NODE_W, x1 = pos.get(l.target)!.x, xm = (x0 + x1) / 2;
-      const a = sy.get(l.id)!, b = ty.get(l.id)!, w = l.jobs.length * k;
-      const d = `M${x0},${a}C${xm},${a} ${xm},${b} ${x1},${b}L${x1},${b + w}C${xm},${b + w} ${xm},${a + w} ${x0},${a + w}Z`;
-      const path = svgEl("path", { d, class: "jobvault-link" }, gLinks);
+      const path = svgEl("path", { d: layout.bands.get(l)!, class: "jobvault-link" }, gLinks);
       path.style.fill = fill(l.target.label);
       this.linkEls.set(l.id, path);
       this.bind(path, l.jobs, l.target, `${l.source.label} → ${l.target.label}`);
     }
     for (const n of flow.nodes) {
-      const p = pos.get(n)!;
+      const p = layout.nodes.get(n)!;
       const rect = svgEl("rect", { class: "jobvault-node", x: p.x, y: p.y, width: NODE_W, height: p.h, rx: 2 }, gNodes);
       rect.style.fill = fill(n.label);
       this.bind(rect, n.jobs, n, n.label);
@@ -174,8 +152,8 @@ export class FlowRenderer {
       const line = row.createDiv({ cls: "jobvault-tip-line" });
       line.createSpan({ cls: "jobvault-tip-co", text: j.company });
       line.createSpan({ cls: "jobvault-tip-role", text: j.role });
-      line.createSpan({ cls: "jobvault-tip-hint", text: hint(j, node.label, s) });
-      const why = detailed ? reason(j, node.label) : undefined;
+      line.createSpan({ cls: "jobvault-tip-hint", text: hint(j, node, s) });
+      const why = detailed ? reason(j) : undefined;
       if (why) row.createDiv({ cls: "jobvault-tip-log", text: why.text.length > 140 ? why.text.slice(0, 139).trimEnd() + "…" : why.text });
     }
     if (jobs.length > TIP_MAX) tip.createDiv({ cls: "jobvault-tip-more", text: `+${jobs.length - TIP_MAX} more · click to list` });

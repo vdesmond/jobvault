@@ -44,3 +44,12 @@
 .jobvault-status { display: inline-flex; align-items: center; gap: 6px; }
 .jobvault-status-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 .jobvault-status-hint { color: var(--text-faint); }
+
+.jobvault-stage {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  margin-bottom: 8px;
+  padding: 8px 12px;
+}
+.jobvault-stage > summary { cursor: pointer; }
+.jobvault-stage[open] > summary { margin-bottom: 8px; }

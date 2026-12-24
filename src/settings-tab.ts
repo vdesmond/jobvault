@@ -1,10 +1,12 @@
-import { App, PluginSettingTab, Setting } from "obsidian";
+import { App, PluginSettingTab, Setting, type DropdownComponent } from "obsidian";
 import type JobVaultPlugin from "./main";
-import { DEFAULT_SETTINGS, type FieldNames } from "./settings";
+import { DEFAULT_SETTINGS, type Stage } from "./settings";
 
 const list = (v: string) => v.split(",").map((x) => x.trim()).filter(Boolean);
 
 export class JobVaultSettingTab extends PluginSettingTab {
+  private openStage: Stage | null = null;
+
   constructor(app: App, private plugin: JobVaultPlugin) {
     super(app, plugin);
   }
@@ -33,15 +35,33 @@ export class JobVaultSettingTab extends PluginSettingTab {
     text("Copy subfolder", "Subfolder those files live in.", () => s.resumeFolder, (v) => (s.resumeFolder = v));
 
     new Setting(containerEl).setName("Statuses").setHeading();
-    text("Statuses", "Comma-separated, in pipeline order. Offered by \"Update status\".", () => s.statuses.join(", "), (v) => (s.statuses = list(v).length ? list(v) : DEFAULT_SETTINGS.statuses));
-    text("New", "Status of a freshly saved listing.", () => s.newStatus, (v) => (s.newStatus = v || DEFAULT_SETTINGS.newStatus));
-    text("Applied", "Waiting for a reply.", () => s.appliedStatus, (v) => (s.appliedStatus = v || DEFAULT_SETTINGS.appliedStatus));
-    text("Interview", "Interviews ongoing.", () => s.interviewStatus, (v) => (s.interviewStatus = v || DEFAULT_SETTINGS.interviewStatus));
-    text("Offer", "Offer received, not decided.", () => s.offerStatus, (v) => (s.offerStatus = v || DEFAULT_SETTINGS.offerStatus));
-    text("Ghosted", "Set by \"Stale applications\".", () => s.ghostedStatus, (v) => (s.ghostedStatus = v || DEFAULT_SETTINGS.ghostedStatus));
+    text("Before applying", "Comma-separated, not drawn in the flow. The first one is the status of a new application.", () => s.beforeStatuses.join(", "),
+      (v) => (s.beforeStatuses = list(v).length ? list(v) : [...DEFAULT_SETTINGS.beforeStatuses]));
+    let stale: DropdownComponent | null = null;
+    const fillStale = () => {
+      if (!stale) return;
+      stale.selectEl.empty();
+      for (const x of new Set([...s.outcomes, s.staleOutcome])) stale.addOption(x, x);
+      stale.setValue(s.staleOutcome);
+    };
+    text("Outcomes", "Comma-separated, any words you like: how an application can end. Drawn in this order.", () => s.outcomes.join(", "), (v) => {
+      s.outcomes = list(v);
+      fillStale();
+    });
+    new Setting(containerEl)
+      .setName("Mark stale applications as")
+      .setDesc("The outcome set by \"Stale applications\".")
+      .addDropdown((d) => {
+        stale = d;
+        fillStale();
+        d.onChange(async (v) => {
+          s.staleOutcome = v;
+          await this.plugin.saveSettings();
+        });
+      });
     new Setting(containerEl)
       .setName("Stale after (days)")
-      .setDesc("\"Stale applications\" lists applied ones with no log activity for this long.")
+      .setDesc("\"Stale applications\" lists those still at the first stage with no log activity for this long.")
       .addText((t) =>
         t.setValue(String(s.staleDays)).onChange(async (v) => {
           const n = Number(v);
@@ -52,13 +72,75 @@ export class JobVaultSettingTab extends PluginSettingTab {
         }),
       );
 
-    new Setting(containerEl).setName("Properties").setHeading();
-    const fields: [keyof FieldNames, string][] = [
-      ["status", "Status"], ["company", "Company"], ["role", "Role"], ["location", "Location"], ["country", "Country"],
-      ["url", "Listing URL"], ["applied", "Applied date"], ["offered", "Offer date"],
-      ["interviewPrefix", "Interview prefix (rounds are prefix1, prefix2, …)"], ["meeting", "Meeting link"], ["prep", "Prep note checkbox"],
-    ];
-    for (const [key, name] of fields)
-      text(name, "", () => s.fields[key], (v) => (s.fields[key] = v || DEFAULT_SETTINGS.fields[key]), DEFAULT_SETTINGS.fields[key]);
+    this.stages(containerEl);
+  }
+
+  /** The pipeline editor: one collapsible block per stage. */
+  private stages(containerEl: HTMLElement) {
+    const { stages } = this.plugin.settings;
+    const save = () => this.plugin.saveSettings();
+    const redraw = async (open?: Stage) => {
+      await save();
+      this.openStage = open ?? null;
+      const top = containerEl.scrollTop;
+      this.display();
+      containerEl.scrollTop = top;
+    };
+
+    new Setting(containerEl)
+      .setName("Stages")
+      .setHeading()
+      .setDesc("The columns of the flow, in order. An application passes through the stages it has a date for and skips the others.")
+      .addButton((b) => b.setButtonText("Add stage").onClick(() => {
+        const stage: Stage = { label: "New stage", status: "new-stage", property: "new_stage", openLabel: "At new stage", rounds: false, splitRounds: false };
+        stages.push(stage);
+        void redraw(stage);
+      }));
+
+    stages.forEach((stage, i) => {
+      const box = containerEl.createEl("details", { cls: "jobvault-stage" });
+      box.open = stage === this.openStage;
+      const summary = box.createEl("summary");
+      const title = () => {
+        summary.empty();
+        summary.createSpan({ text: stage.label });
+        summary.createSpan({ cls: "jobvault-muted", text: ` ${stage.status} · ${stage.property}${stage.rounds ? "1, 2, …" : ""}` });
+      };
+      title();
+      const text = (name: string, desc: string, key: "label" | "status" | "property" | "openLabel") =>
+        new Setting(box).setName(name).setDesc(desc).addText((t) =>
+          t.setValue(stage[key]).onChange(async (v) => {
+            if (!v.trim()) return; // a stage needs all four: keep the last value
+            stage[key] = v.trim();
+            title();
+            await save();
+          }));
+      text("Label", "Name in the flow.", "label");
+      text("Status", "Status of an application that is at this stage now.", "status");
+      text("Property", "Date that records the stage was reached, so it stays in the flow after the status moves on. With rounds: the prefix before the number.", "property");
+      text("Label while there", "For applications still at this stage.", "openLabel");
+      new Setting(box).setName("Has rounds").setDesc("It can happen several times: property1, property2, …").addToggle((t) =>
+        t.setValue(stage.rounds).onChange((v) => {
+          stage.rounds = v;
+          void redraw(stage);
+        }));
+      if (stage.rounds)
+        new Setting(box).setName("Show rounds separately").setDesc("One column per round instead of one for the stage.").addToggle((t) =>
+          t.setValue(stage.splitRounds).onChange(async (v) => {
+            stage.splitRounds = v;
+            await save();
+          }));
+      const move = (to: number) => () => {
+        stages.splice(to, 0, ...stages.splice(i, 1));
+        void redraw(stage);
+      };
+      new Setting(box)
+        .addExtraButton((b) => b.setIcon("arrow-up").setTooltip("Move earlier").setDisabled(i === 0).onClick(move(i - 1)))
+        .addExtraButton((b) => b.setIcon("arrow-down").setTooltip("Move later").setDisabled(i === stages.length - 1).onClick(move(i + 1)))
+        .addExtraButton((b) => b.setIcon("trash-2").setTooltip("Remove stage").setDisabled(stages.length === 1).onClick(() => {
+          stages.splice(i, 1);
+          void redraw();
+        }));
+    });
   }
 }

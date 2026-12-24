@@ -85,9 +85,10 @@ export class StaleModal extends Modal {
   constructor(
     app: App,
     private days: number,
+    private outcome: string,
     private items: StaleItem[],
     private onOpenJob: (job: Job, e: MouseEvent) => void,
-    private onGhost: (item: StaleItem) => Promise<void>,
+    private onMark: (item: StaleItem) => Promise<void>,
   ) {
     super(app);
   }
@@ -104,8 +105,8 @@ export class StaleModal extends Modal {
         .setDesc(`Last activity ${item.lastLabel} · ${item.days} days ago`);
       s.addButton((b) => b.setButtonText("Open").onClick((e) => this.onOpenJob(item.job, e)));
       s.addButton((b) =>
-        b.setButtonText("Ghosted").setWarning().onClick(async () => {
-          await this.onGhost(item);
+        b.setButtonText(`Mark ${this.outcome}`).setWarning().onClick(async () => {
+          await this.onMark(item);
           s.settingEl.remove();
         }),
       );

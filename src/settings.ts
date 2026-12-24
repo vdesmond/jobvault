@@ -1,18 +1,30 @@
 // Settings types and defaults. No Obsidian imports here, so the model stays unit-testable.
 
-export interface FieldNames {
+/** Properties the commands read and write. The dates that drive the flow belong to the stages. */
+export const FIELDS = {
+  status: "status",
+  company: "company",
+  role: "role",
+  location: "location",
+  country: "country",
+  url: "url",
+  meeting: "meeting",
+  prep: "prep",
+} as const;
+
+/** One step of the pipeline: a column of the flow. */
+export interface Stage {
+  label: string;
+  /** Status of an application that is currently at this stage. */
   status: string;
-  company: string;
-  role: string;
-  location: string;
-  country: string;
-  url: string;
-  applied: string;
-  offered: string;
-  /** Interview rounds are `<interviewPrefix>1`, `<interviewPrefix>2`, … */
-  interviewPrefix: string;
-  meeting: string;
-  prep: string;
+  /** Property that records the stage was reached; for a stage with rounds, the prefix of `<property>1`, `<property>2`, … */
+  property: string;
+  /** Label of the applications still at this stage. */
+  openLabel: string;
+  /** The stage can happen several times (interviews, online assessments). */
+  rounds: boolean;
+  /** Draw one column per round instead of one for the stage. */
+  splitRounds: boolean;
 }
 
 export interface JobVaultSettings {
@@ -26,21 +38,20 @@ export interface JobVaultSettings {
   folderPattern: string;
   /** Heading (without #) of the dated log list; it must be the last section of the note. */
   logHeading: string;
-  /** Status values offered by "Update status", in order. */
-  statuses: string[];
-  /** Status values with a meaning in the flow and the commands. */
-  newStatus: string;
-  appliedStatus: string;
-  interviewStatus: string;
-  offerStatus: string;
-  ghostedStatus: string;
-  fields: FieldNames;
+  /** Statuses before applying, not drawn; the first is the status of a new application. */
+  beforeStatuses: string[];
+  /** The pipeline, in order. Only applications that reached the first stage are drawn. */
+  stages: Stage[];
+  /** Statuses that end an application. */
+  outcomes: string[];
+  /** Outcome set by "Stale applications". */
+  staleOutcome: string;
   /** Interview prep note created by "Add interview" (inside the application folder). */
   prepNoteName: string;
   /** Subfolder and files copied by "New application" from an earlier application. */
   resumeFolder: string;
   resumeFiles: string[];
-  /** "Stale applications" lists applied ones with no log activity for this many days. */
+  /** "Stale applications" lists those still at the first stage with no log activity for this many days. */
   staleDays: number;
 }
 
@@ -50,25 +61,15 @@ export const DEFAULT_SETTINGS: JobVaultSettings = {
   templatePath: "templates/job description.md",
   folderPattern: "{company} - {role} ({location})",
   logHeading: "Log",
-  statuses: ["saved", "applied", "oa", "interview", "offer", "rejected", "ghosted", "withdrawn"],
-  newStatus: "saved",
-  appliedStatus: "applied",
-  interviewStatus: "interview",
-  offerStatus: "offer",
-  ghostedStatus: "ghosted",
-  fields: {
-    status: "status",
-    company: "company",
-    role: "role",
-    location: "location",
-    country: "country",
-    url: "url",
-    applied: "applied",
-    offered: "offered",
-    interviewPrefix: "interview_",
-    meeting: "meeting",
-    prep: "prep",
-  },
+  beforeStatuses: ["saved"],
+  stages: [
+    { label: "Applied", status: "applied", property: "applied", openLabel: "Waiting", rounds: false, splitRounds: false },
+    { label: "OA", status: "oa", property: "oa_", openLabel: "OA pending", rounds: true, splitRounds: false },
+    { label: "Interview", status: "interview", property: "interview_", openLabel: "In progress", rounds: true, splitRounds: false },
+    { label: "Offer", status: "offer", property: "offered", openLabel: "Open", rounds: false, splitRounds: false },
+  ],
+  outcomes: ["rejected", "ghosted", "declined", "rescinded", "withdrawn"],
+  staleOutcome: "ghosted",
   prepNoteName: "interview-prep.md",
   resumeFolder: "resume",
   resumeFiles: ["resume.tex", "Makefile"],
@@ -76,10 +77,13 @@ export const DEFAULT_SETTINGS: JobVaultSettings = {
 };
 
 export function withDefaults(saved: Partial<JobVaultSettings> | null | undefined): JobVaultSettings {
-  const s = saved ?? {};
-  return {
-    ...DEFAULT_SETTINGS,
-    ...s,
-    fields: { ...DEFAULT_SETTINGS.fields, ...(s.fields ?? {}) },
-  };
+  const s = { ...DEFAULT_SETTINGS, ...(saved ?? {}) };
+  const stages = s.stages.length ? s.stages : DEFAULT_SETTINGS.stages;
+  // Copies, so the settings tab never edits the defaults.
+  return { ...s, stages: stages.map((x) => ({ ...x })), beforeStatuses: [...s.beforeStatuses], outcomes: [...s.outcomes] };
 }
+
+/** Every status, in pipeline order. */
+export const allStatuses = (s: JobVaultSettings): string[] => [
+  ...new Set([...s.beforeStatuses, ...s.stages.map((x) => x.status), ...s.outcomes]),
+];

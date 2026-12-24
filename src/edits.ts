@@ -32,6 +32,13 @@ export function fmHas(text: string, key: string): boolean {
   return !!b && new RegExp(`^${escapeRe(key)}:[ \\t]*\\S`, "m").test(text.slice(b.start, b.end));
 }
 
+/** The scalar value of `key:` in the frontmatter, unquoted; "" if missing. */
+export function fmGet(text: string, key: string): string {
+  const b = fmBounds(text);
+  const m = b && new RegExp(`^${escapeRe(key)}:[ \\t]*(.*)$`, "m").exec(text.slice(b.start, b.end));
+  return m ? m[1].trim().replace(/^(["'])(.*)\1$/, "$2") : "";
+}
+
 /**
  * Set a top-level scalar key. An existing `key:` line is replaced in place; otherwise the line is
  * inserted after the first key of `after` that exists (skipping its indented continuation lines),

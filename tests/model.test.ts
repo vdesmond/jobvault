@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { buildFlow, folderName, folderRegex, hint, makeJob, parseLogs, reason, stagesOf } from "../src/model";
+import { buildFlow, folderName, folderRegex, hint, makeJob, parseLogs, pathOf, rankNodes, reason, type Job, type Step } from "../src/model";
+import { layoutFlow } from "../src/layout";
 import { DEFAULT_SETTINGS as S, withDefaults } from "../src/settings";
 import { demoJobs } from "./fixtures";
 
 const NOW = new Date(2026, 11, 23, 12, 0);
 const job = (folder: string) => demoJobs().find((j) => j.folder.startsWith(folder))!;
+
+const make = (fm: Record<string, unknown>) => makeJob("X - Y (Z)", "p", fm, "", S);
+const labels = (j: Job, s = S) => pathOf(j, s).map((p) => p.label);
+const open = (label: string): Step => { const stage = S.stages.findIndex((x) => x.openLabel === label); return { kind: "open", stage, label }; };
+const stage = (label: string): Step => ({ kind: "stage", stage: S.stages.findIndex((x) => x.label === label), label });
+const outcome = (status: string): Step => ({ kind: "outcome", status, label: status });
 
 describe("flow", () => {
   it("routes every applied application through its stages", () => {
@@ -19,7 +26,8 @@ describe("flow", () => {
       "Interview>In progress@2": 3,
       "Interview>Rejected@2": 1,
       "Offer>Open@3": 2,
-      "Offer>Withdrawn@3": 2,
+      "Offer>Declined@3": 1,
+      "Offer>Rescinded@3": 1,
     });
   });
 
@@ -28,35 +36,64 @@ describe("flow", () => {
     expect(flow.nodes.find((n) => n.label === "Applied")!.jobs).toHaveLength(25);
   });
 
-  it("counts an offer or an interview status as having interviewed", () => {
-    expect(stagesOf(job("Emberline"), S)).toEqual(["Applied", "Interview", "In progress"]);
-    const informal = makeJob("X - Y (Z)", "p", { status: "offer", applied: "2026-11-01" }, "", S);
-    expect(stagesOf(informal, S)).toEqual(["Applied", "Interview", "Offer", "Open"]);
+  it("draws only the stages there is evidence for", () => {
+    expect(labels(job("Emberline"))).toEqual(["Applied", "Interview", "In progress"]);
+    expect(labels(make({ status: "offer", applied: "2026-11-01" }))).toEqual(["Applied", "Offer", "Open"]);
+    expect(labels(make({ status: "rejected", applied: "2026-11-01", oa_1: "2026-11-05" }))).toEqual(["Applied", "OA", "Rejected"]);
   });
 
-  it("follows renamed fields and statuses", () => {
-    const s = withDefaults({ appliedStatus: "sent", fields: { ...S.fields, applied: "date_applied" } });
-    const j = makeJob("X - Y (Z)", "p", { status: "sent", date_applied: "2026-11-01" }, "", s);
-    expect(stagesOf(j, s)).toEqual(["Applied", "Waiting"]);
-    expect(buildFlow([j], s).nodes).toHaveLength(2);
+  it("accepts any word as an outcome", () => {
+    expect(labels(make({ status: "position frozen", applied: "2026-11-01" }))).toEqual(["Applied", "Position frozen"]);
+  });
+
+  it("can split a stage into rounds, in fixed columns", () => {
+    const s = withDefaults({ stages: S.stages.map((x) => ({ ...x, splitRounds: x.rounds })) });
+    expect(labels(job("Arclight"), s)).toEqual(["Applied", "Interview 1", "Interview 2", "Offer", "Open"]);
+    const flow = buildFlow(demoJobs(), s);
+    const at = (l: string) => flow.nodes.filter((n) => n.label === l).map((n) => [n.col, n.jobs.length]);
+    expect(at("Interview 1")).toEqual([[1, 8]]);
+    expect(at("Interview 2")).toEqual([[2, 3]]);
+    expect(at("Interview 3")).toEqual([[3, 1]]);
+    expect(at("Offer")).toEqual([[4, 4]]);
+  });
+
+  it("follows the configured stages", () => {
+    const s = withDefaults({ stages: [
+      { label: "Sent", status: "sent", property: "date_sent", openLabel: "Quiet", rounds: false, splitRounds: false },
+      { label: "Screen", status: "screen", property: "screen", openLabel: "Screening", rounds: false, splitRounds: false },
+    ] });
+    expect(labels(make({ status: "sent", date_sent: "2026-11-01" }), s)).toEqual(["Sent", "Quiet"]);
+    expect(labels(make({ status: "no", date_sent: "2026-11-01", screen: "2026-11-04" }), s)).toEqual(["Sent", "Screen", "No"]);
+  });
+
+  it("routes a link that skips a stage around it", () => {
+    const flow = buildFlow([...demoJobs(), make({ status: "offer", applied: "2026-11-01" })], S);
+    const layout = layoutFlow(flow, 900, 400, rankNodes(S));
+    const skip = flow.links.find((l) => l.source.label === "Applied" && l.target.label === "Offer")!;
+    const interview = layout.nodes.get(flow.nodes.find((n) => n.label === "Interview")!)!;
+    const lane = layout.bands.get(skip)!.match(/L([\d.]+),([\d.]+)/)!; // the flat part in the Interview column
+    expect(+lane[1]).toBeCloseTo(interview.x + 10);
+    expect(+lane[2]).toBeGreaterThan(interview.y + interview.h);
+    for (const d of layout.bands.values()) expect(d).not.toMatch(/NaN|undefined/);
+    expect(layout.height).toBeLessThanOrEqual(401);
   });
 });
 
 describe("hover details", () => {
   it("summarises interview rounds", () => {
-    expect(hint(job("Bluefin"), "In progress", S, NOW)).toBe("next 12 Jan");
-    expect(hint(job("Arclight"), "Interview", S, NOW)).toBe("2 rounds");
-    expect(hint(job("Emberline"), "In progress", S, NOW)).toBe("invited");
+    expect(hint(job("Bluefin"), open("In progress"), S, NOW)).toBe("next 12 Jan");
+    expect(hint(job("Arclight"), stage("Interview"), S, NOW)).toBe("2 rounds");
+    expect(hint(job("Emberline"), open("In progress"), S, NOW)).toBe("no date yet");
   });
 
   it("shows age of waiting applications", () => {
-    expect(hint(job("Pinecrest"), "Waiting", S, NOW)).toBe("21 Dec · 2d");
+    expect(hint(job("Pinecrest"), open("Waiting"), S, NOW)).toBe("21 Dec · 2d");
   });
 
   it("picks the log line that explains an outcome", () => {
-    expect(reason(job("Corvid"), "Withdrawn")!.text).toMatch(/declined the offer/);
-    expect(reason(job("Driftwood"), "Rejected")!.date).toBe("2026-11-14");
-    expect(hint(job("Driftwood"), "Rejected", S, NOW)).toBe("14 Nov");
+    expect(reason(job("Corvid"))!.text).toMatch(/declined the offer/);
+    expect(reason(job("Driftwood"))!.date).toBe("2026-11-14");
+    expect(hint(job("Driftwood"), outcome("rejected"), S, NOW)).toBe("14 Nov");
   });
 });
 

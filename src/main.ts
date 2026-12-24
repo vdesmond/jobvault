@@ -1,10 +1,10 @@
 import { Keymap, Menu, Notice, Plugin, Setting, TFile, TFolder, debounce, normalizePath, type TAbstractFile } from "obsidian";
 import { daysSince, longDateTime, parseDate, shortDate, today } from "./dates";
-import { appendLog, fillTemplate, fmHas, setKey } from "./edits";
+import { appendLog, fillTemplate, fmGet, fmHas, setKey } from "./edits";
 import { FlowBlock, FlowItemView, VIEW_TYPE, fill, type FlowRenderer } from "./flow-view";
-import { folderName, has, hint, lastActivity, makeJob, outcomeLabel, type Job } from "./model";
+import { endStep, folderName, hasApplied, hint, lastActivity, makeJob, stageDates, stageIndex, statusOf, type Job } from "./model";
 import { FormModal, JobSuggest, StaleModal, textField, type StaleItem } from "./modals";
-import { withDefaults, type JobVaultSettings } from "./settings";
+import { allStatuses, FIELDS, withDefaults, type JobVaultSettings } from "./settings";
 import { JobVaultSettingTab } from "./settings-tab";
 
 
@@ -73,7 +73,7 @@ export default class JobVaultPlugin extends Plugin {
     this.addCommand({
       id: "add-interview",
       name: "Add interview",
-      callback: () => this.withJob((j) => this.interviewModal(j), (j) => has(j.fm[this.settings.fields.applied])),
+      callback: () => this.withJob((j) => this.interviewModal(j), (j) => hasApplied(j, this.settings)),
     });
     this.addCommand({ id: "stale-applications", name: "Stale applications", callback: () => this.stale() });
   }
@@ -136,15 +136,35 @@ export default class JobVaultPlugin extends Plugin {
     el.empty();
     if (!job) return el.hide();
     const s = this.settings;
-    const status = String(job.fm[s.fields.status] ?? "").trim() || s.newStatus;
+    const status = statusOf(job) || this.newStatus();
+    const at = endStep(status, s);
     const dot = el.createSpan({ cls: "jobvault-status-dot" });
-    dot.setCssStyles({ backgroundColor: fill(outcomeLabel(status, s)) });
+    dot.setCssStyles({ backgroundColor: fill(at.label) });
     el.createSpan({ text: status });
-    if (status === s.interviewStatus) {
-      const h = hint(job, "In progress", s);
-      if (h !== "invited") el.createSpan({ cls: "jobvault-status-hint", text: ` · ${h}` });
+    if (at.kind === "open" && s.stages[at.stage!].rounds && stageDates(job.fm, s.stages[at.stage!]).length) {
+      const h = hint(job, at, s);
+      el.createSpan({ cls: "jobvault-status-hint", text: ` · ${h}` });
     }
     el.show();
+  }
+
+  private newStatus() {
+    return this.settings.beforeStatuses[0] ?? "saved";
+  }
+
+  /** Existing keys a stage's property goes after: the stages before it, latest first, then the status. */
+  private keysBefore(stage: number): string[] {
+    const earlier = this.settings.stages.slice(0, stage).reverse();
+    return [...earlier.flatMap((x) => (x.rounds ? [9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) => `${x.property}${n}`) : [x.property])), FIELDS.status];
+  }
+
+  /** Record the next round of a stage in the note text. */
+  private addRound(t: string, stage: number, value: string): { text: string; key: string; n: number } {
+    const { property } = this.settings.stages[stage];
+    let n = 1;
+    while (fmHas(t, `${property}${n}`)) n++;
+    const key = `${property}${n}`;
+    return { text: setKey(t, key, value, [`${property}${n - 1}`, ...this.keysBefore(stage)]), key, n };
   }
 
   private fileOf(job: Job): TFile {
@@ -189,27 +209,43 @@ export default class JobVaultPlugin extends Plugin {
 
   private statusModal(job: Job) {
     const s = this.settings;
-    let status = String(job.fm[s.fields.status] ?? s.appliedStatus).trim();
+    let status = statusOf(job) || this.newStatus();
     let date = today();
     let note = "";
+    let round = false;
     new FormModal(this.app, `${job.company} — ${job.role}`, (el) => {
+      let roundRow: Setting | null = null;
+      const showRound = () => {
+        const x = s.stages[stageIndex(status, s)];
+        roundRow?.settingEl.toggle(!!x?.rounds && !stageDates(job.fm, x).length);
+      };
       new Setting(el).setName("Status").addDropdown((d) => {
-        for (const x of new Set([...s.statuses, status])) d.addOption(x, x);
-        d.setValue(status).onChange((v) => (status = v));
+        for (const x of new Set([...allStatuses(s), status])) d.addOption(x, x);
+        d.setValue(status).onChange((v) => {
+          status = v;
+          showRound();
+        });
       });
       textField(el, "Date", date, (v) => (date = v), { type: "date" });
       textField(el, "Log note", "", (v) => (note = v), { placeholder: "status → …", focus: true });
-    }, "Update", () => this.updateStatus(job, status, date, note)).open();
+      roundRow = new Setting(el)
+        .setName("Record this date as round 1")
+        .setDesc("Without a recorded round, the stage leaves the flow when the status moves on. \"Add interview\" records one with a time.")
+        .addToggle((t) => t.setValue(round).onChange((v) => (round = v)));
+      showRound();
+    }, "Update", () => this.updateStatus(job, status, date, note, round)).open();
   }
 
-  async updateStatus(job: Job, status: string, date: string, note: string) {
-    const { fields: f, logHeading, appliedStatus, offerStatus } = this.settings;
+  async updateStatus(job: Job, status: string, date: string, note: string, round = false) {
+    const s = this.settings;
+    const i = stageIndex(status, s);
+    const stage = s.stages[i];
     if (!parseDate(date)) throw new Error("the date is not valid");
     await this.app.vault.process(this.fileOf(job), (t) => {
-      t = setKey(t, f.status, status);
-      if (status === appliedStatus && !fmHas(t, f.applied)) t = setKey(t, f.applied, date, [f.status]);
-      if (status === offerStatus && !fmHas(t, f.offered)) t = setKey(t, f.offered, date, [f.applied, f.status]);
-      return appendLog(t, logHeading, date, note.trim() || `status → ${status}`);
+      t = setKey(t, FIELDS.status, status);
+      if (stage && !stage.rounds && !fmHas(t, stage.property)) t = setKey(t, stage.property, date, this.keysBefore(i));
+      if (stage?.rounds && round && !fmHas(t, `${stage.property}1`)) t = this.addRound(t, i, date).text;
+      return appendLog(t, s.logHeading, date, note.trim() || `status → ${status}`);
     });
     new Notice(`${job.company}: ${status}`);
   }
@@ -218,10 +254,18 @@ export default class JobVaultPlugin extends Plugin {
 
   private interviewModal(job: Job) {
     const s = this.settings;
+    const withRounds = s.stages.map((x, i) => ({ x, i })).filter(({ x }) => x.rounds);
+    if (!withRounds.length) return new Notice("JobVault: no stage has rounds. Turn them on for one in the settings.");
+    let stage = withRounds[withRounds.length - 1].i;
     const prepPath = normalizePath(`${this.root()}/${job.folder}/${s.prepNoteName}`);
     const prepExists = this.app.vault.getAbstractFileByPath(prepPath) instanceof TFile;
     let date = today(), time = "10:00", meeting = "", note = "", makePrep = !prepExists;
     new FormModal(this.app, `Interview — ${job.company}`, (el) => {
+      if (withRounds.length > 1)
+        new Setting(el).setName("Stage").addDropdown((d) => {
+          for (const { x, i } of withRounds) d.addOption(String(i), x.label);
+          d.setValue(String(stage)).onChange((v) => (stage = Number(v)));
+        });
       textField(el, "Date", date, (v) => (date = v), { type: "date" });
       textField(el, "Time", time, (v) => (time = v), { type: "time" });
       textField(el, "Meeting link", "", (v) => (meeting = v.trim()), { placeholder: "Optional" });
@@ -231,16 +275,18 @@ export default class JobVaultPlugin extends Plugin {
     }, "Add", async () => {
       const when = parseDate(`${date}T${time}`);
       if (!when || !/^\d{2}:\d{2}$/.test(time)) throw new Error("date and time are required");
-      const f = s.fields;
+      const { status } = s.stages[stage];
       let n = 1;
       await this.app.vault.process(this.fileOf(job), (t) => {
-        while (fmHas(t, `${f.interviewPrefix}${n}`)) n++;
-        t = setKey(t, `${f.interviewPrefix}${n}`, `${date}T${time}:00`, [`${f.interviewPrefix}${n - 1}`, f.applied]);
-        if (meeting) t = setKey(t, f.meeting, meeting, [`${f.interviewPrefix}${n}`]);
-        if (!new RegExp(`^${f.status}:[ \\t]*${s.offerStatus}[ \\t]*$`, "m").test(t)) t = setKey(t, f.status, s.interviewStatus);
-        if (makePrep || prepExists) t = setKey(t, f.prep, true, [f.meeting]);
+        const added = this.addRound(t, stage, `${date}T${time}:00`);
+        n = added.n;
+        t = added.text;
+        if (meeting) t = setKey(t, FIELDS.meeting, meeting, [added.key]);
+        // Never move an application back from a later stage.
+        if (stageIndex(fmGet(t, FIELDS.status), s) <= stage) t = setKey(t, FIELDS.status, status);
+        if (makePrep || prepExists) t = setKey(t, FIELDS.prep, true, [FIELDS.meeting]);
         const extra = note.trim() ? `, ${note.trim()}` : "";
-        return appendLog(t, s.logHeading, today(), `interview round ${n} booked: ${longDateTime(when)}${extra}`);
+        return appendLog(t, s.logHeading, today(), `${status} round ${n} booked: ${longDateTime(when)}${extra}`);
       });
       if (makePrep && !prepExists) {
         await this.app.vault.create(prepPath,
@@ -284,7 +330,7 @@ export default class JobVaultPlugin extends Plugin {
       await this.ensureFolder(this.root());
       await this.app.vault.createFolder(dir);
 
-      const f = s.fields;
+      const f = FIELDS;
       let t = fillTemplate(await this.templateText(), today());
       for (const [key, val] of [[f.company, v.company], [f.role, v.role], [f.location, v.location], [f.country, v.country], [f.url, v.url]])
         if (val.trim()) t = setKey(t, key, val.trim(), [f.status]);
@@ -305,9 +351,10 @@ export default class JobVaultPlugin extends Plugin {
     const s = this.settings;
     const file = s.templatePath ? this.app.vault.getAbstractFileByPath(normalizePath(s.templatePath)) : null;
     if (file instanceof TFile) return this.app.vault.read(file);
-    const f = s.fields;
-    const keys = [f.company, f.role, f.location, f.country, f.status, f.applied, f.url];
-    const fm = keys.map((k) => (k === f.status ? `${k}: ${s.newStatus}` : `${k}:`)).join("\n");
+    const f = FIELDS;
+    const first = s.stages[0];
+    const keys = [f.company, f.role, f.location, f.country, f.status, ...(first.rounds ? [] : [first.property]), f.url];
+    const fm = keys.map((k) => (k === f.status ? `${k}: ${this.newStatus()}` : `${k}:`)).join("\n");
     return `---\n${fm}\n---\n\n## ${s.logHeading}\n\n- {{date}} saved listing\n`;
   }
 
@@ -336,16 +383,16 @@ export default class JobVaultPlugin extends Plugin {
   async stale() {
     const s = this.settings;
     const items: StaleItem[] = (await this.loadJobs())
-      .filter((j) => String(j.fm[s.fields.status] ?? "").trim() === s.appliedStatus)
+      .filter((j) => statusOf(j) === s.stages[0].status)
       .map((job) => {
         const last = lastActivity(job, s);
         return { job, last, lastLabel: shortDate(last), days: daysSince(last) };
       })
       .filter((x) => x.last && x.days >= s.staleDays)
       .sort((a, b) => a.last.localeCompare(b.last));
-    new StaleModal(this.app, s.staleDays, items,
+    new StaleModal(this.app, s.staleDays, s.staleOutcome, items,
       (job, e) => this.openJobs([job], e),
-      (item) => this.updateStatus(item.job, s.ghostedStatus, today(), `marked ${s.ghostedStatus}: no reply since ${item.lastLabel}`),
+      (item) => this.updateStatus(item.job, s.staleOutcome, today(), `marked ${s.staleOutcome}: no reply since ${item.lastLabel}`),
     ).open();
   }
 }
