@@ -1,9 +1,11 @@
 import { Keymap, Menu, Notice, Plugin, Setting, TFile, TFolder, debounce, normalizePath, type TAbstractFile } from "obsidian";
+import { agentInstructions, withInstructions } from "./agent";
+import { checkJob, looksLikeApplication, type Problem } from "./check";
 import { daysSince, longDateTime, parseDate, shortDate, today } from "./dates";
 import { appendLog, fillTemplate, fmGet, fmHas, setKey } from "./edits";
 import { FlowBlock, FlowItemView, VIEW_TYPE, fill, type FlowRenderer } from "./flow-view";
 import { endStep, folderName, hasApplied, hint, lastActivity, makeJob, stageDates, stageIndex, statusOf, type Job } from "./model";
-import { FormModal, JobSuggest, StaleModal, textField, type StaleItem } from "./modals";
+import { AttentionModal, FormModal, JobSuggest, StaleModal, textField, type StaleItem } from "./modals";
 import { allStatuses, FIELDS, withDefaults, type JobVaultSettings } from "./settings";
 import { JobVaultSettingTab } from "./settings-tab";
 
@@ -29,7 +31,11 @@ export default class JobVaultPlugin extends Plugin {
     }));
     this.registerEvent(this.app.vault.on("delete", (f) => inJobs(f.path) && refresh()));
     this.registerEvent(this.app.vault.on("rename", (f, old) => (inJobs(f.path) || inJobs(old)) && refresh()));
-    this.app.workspace.onLayoutReady(refresh);
+    this.app.workspace.onLayoutReady(() => {
+      refresh();
+      // Only now: before, "create" fires for every file of the vault.
+      this.registerEvent(this.app.vault.on("create", (f) => inJobs(f.path) && refresh()));
+    });
     // On startup the metadata cache can fill after the flow note rendered: redraw once it has.
     const ref = this.app.metadataCache.on("resolved", () => {
       this.app.metadataCache.offref(ref);
@@ -76,6 +82,7 @@ export default class JobVaultPlugin extends Plugin {
       callback: () => this.withJob((j) => this.interviewModal(j), (j) => hasApplied(j, this.settings)),
     });
     this.addCommand({ id: "stale-applications", name: "Stale applications", callback: () => this.stale() });
+    this.addCommand({ id: "write-agent-instructions", name: "Write agent instructions", callback: () => this.writeAgentInstructions() });
   }
 
   async loadSettings() {
@@ -98,17 +105,31 @@ export default class JobVaultPlugin extends Plugin {
   // ---------- data ----------
 
   async loadJobs(): Promise<Job[]> {
+    return (await this.loadChecked()).jobs;
+  }
+
+  /** The applications, and what is wrong with their notes. */
+  async loadChecked(): Promise<{ jobs: Job[]; problems: Problem[] }> {
     const root = this.app.vault.getAbstractFileByPath(this.root());
-    if (!(root instanceof TFolder)) return [];
     const jobs: Job[] = [];
+    const problems: Problem[] = [];
+    if (!(root instanceof TFolder)) return { jobs, problems };
     for (const f of root.children) {
       if (!(f instanceof TFolder)) continue;
       const file = this.app.vault.getAbstractFileByPath(normalizePath(`${f.path}/${this.settings.noteName}`));
-      if (!(file instanceof TFile)) continue;
-      const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
-      jobs.push(makeJob(f.name, file.path, fm, await this.app.vault.cachedRead(file), this.settings));
+      if (!(file instanceof TFile)) {
+        if (looksLikeApplication(f.name, this.settings))
+          problems.push({ folder: f.name, path: null, issues: [`No ${this.settings.noteName} in the folder`] });
+        continue;
+      }
+      const cache = this.app.metadataCache.getFileCache(file);
+      const text = await this.app.vault.cachedRead(file);
+      const job = makeJob(f.name, file.path, cache?.frontmatter, text, this.settings);
+      jobs.push(job);
+      const issues = cache ? checkJob(job, text, this.settings) : []; // no cache: not indexed yet
+      if (issues.length) problems.push({ folder: f.name, path: file.path, issues });
     }
-    return jobs;
+    return { jobs, problems };
   }
 
   /** The application folder a vault path belongs to (the folder itself or anything inside it), or null. */
@@ -203,6 +224,32 @@ export default class JobVaultPlugin extends Plugin {
       await leaf.setViewState({ type: VIEW_TYPE, active: true });
     }
     await workspace.revealLeaf(leaf);
+  }
+
+  showProblems(problems: Problem[]) {
+    new AttentionModal(this.app, problems, (path) => {
+      const file = this.app.vault.getAbstractFileByPath(path);
+      if (file instanceof TFile) void this.app.workspace.getLeaf("tab").openFile(file);
+    }).open();
+  }
+
+  // ---------- agent instructions ----------
+
+  async writeAgentInstructions() {
+    try {
+      const path = normalizePath(`${this.root()}/AGENTS.md`);
+      const text = agentInstructions(this.settings);
+      const file = this.app.vault.getAbstractFileByPath(path);
+      if (file instanceof TFile) await this.app.vault.process(file, (t) => withInstructions(t, text));
+      else {
+        await this.ensureFolder(this.root());
+        await this.app.vault.create(path, withInstructions("", text));
+      }
+      new Notice(`JobVault: wrote ${path}`);
+    } catch (e) {
+      console.error(e);
+      new Notice(`JobVault: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
   // ---------- status ----------
@@ -311,10 +358,10 @@ export default class JobVaultPlugin extends Plugin {
       textField(el, "Location", "", (x) => { v.location = x; update(); }, { placeholder: "City" });
       textField(el, "Country", "", (x) => (v.country = x));
       textField(el, "Listing URL", "", (x) => (v.url = x.trim()));
-      if (s.resumeFiles.length && jobs.length)
+      if (s.copyFiles.length && jobs.length)
         new Setting(el)
           .setName("Copy files from")
-          .setDesc(`${s.resumeFiles.join(" + ")} from an earlier application, to tailor`)
+          .setDesc(`${s.copyFiles.join(" + ")} from an earlier application, to tailor`)
           .addDropdown((d) => {
             d.addOption("", "None");
             for (const j of jobs) d.addOption(j.folder, j.folder);
@@ -344,7 +391,11 @@ export default class JobVaultPlugin extends Plugin {
   }
 
   private async ensureFolder(path: string) {
-    if (!this.app.vault.getAbstractFileByPath(path)) await this.app.vault.createFolder(path);
+    const parts = path.split("/");
+    for (let i = 1; i <= parts.length; i++) {
+      const dir = parts.slice(0, i).join("/");
+      if (dir && !this.app.vault.getAbstractFileByPath(dir)) await this.app.vault.createFolder(dir);
+    }
   }
 
   private async templateText(): Promise<string> {
@@ -359,17 +410,14 @@ export default class JobVaultPlugin extends Plugin {
   }
 
   private async copyFiles(fromFolder: string, dir: string): Promise<string[]> {
-    const s = this.settings;
-    const src = normalizePath(`${this.root()}/${fromFolder}/${s.resumeFolder}`);
-    const dst = normalizePath(`${dir}/${s.resumeFolder}`);
     const copied: string[] = [];
-    for (const name of s.resumeFiles) {
-      const from = normalizePath(`${src}/${name}`);
+    for (const name of this.settings.copyFiles) {
+      const from = normalizePath(`${this.root()}/${fromFolder}/${name}`);
       const file: TAbstractFile | null = this.app.vault.getAbstractFileByPath(from);
       const exists = file instanceof TFile || (await this.app.vault.adapter.exists(from));
       if (!exists) continue;
-      await this.ensureFolder(dst);
-      const to = normalizePath(`${dst}/${name}`);
+      const to = normalizePath(`${dir}/${name}`);
+      await this.ensureFolder(to.slice(0, to.lastIndexOf("/")));
       // Files Obsidian does not index (e.g. a Makefile) are not TFiles: copy those through the adapter.
       if (file instanceof TFile) await this.app.vault.copy(file, to);
       else await this.app.vault.adapter.copy(from, to);

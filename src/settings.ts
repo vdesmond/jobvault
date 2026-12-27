@@ -48,17 +48,16 @@ export interface JobVaultSettings {
   staleOutcome: string;
   /** Interview prep note created by "Add interview" (inside the application folder). */
   prepNoteName: string;
-  /** Subfolder and files copied by "New application" from an earlier application. */
-  resumeFolder: string;
-  resumeFiles: string[];
+  /** Files copied by "New application" from an earlier application, as paths inside its folder. */
+  copyFiles: string[];
   /** "Stale applications" lists those still at the first stage with no log activity for this many days. */
   staleDays: number;
 }
 
 export const DEFAULT_SETTINGS: JobVaultSettings = {
-  jobsFolder: "current-jobs",
-  noteName: "job description.md",
-  templatePath: "templates/job description.md",
+  jobsFolder: "applications",
+  noteName: "application.md",
+  templatePath: "",
   folderPattern: "{company} - {role} ({location})",
   logHeading: "Log",
   beforeStatuses: ["saved"],
@@ -71,16 +70,23 @@ export const DEFAULT_SETTINGS: JobVaultSettings = {
   outcomes: ["rejected", "ghosted", "declined", "rescinded", "withdrawn"],
   staleOutcome: "ghosted",
   prepNoteName: "interview-prep.md",
-  resumeFolder: "resume",
-  resumeFiles: ["resume.tex", "Makefile"],
+  copyFiles: ["resume/resume.tex", "cover-letter/cover-letter.tex"],
   staleDays: 30,
 };
 
-export function withDefaults(saved: Partial<JobVaultSettings> | null | undefined): JobVaultSettings {
-  const s = { ...DEFAULT_SETTINGS, ...(saved ?? {}) };
+/** Settings of 0.1.0: files to copy, all from one subfolder. */
+interface OldSettings {
+  resumeFolder?: string;
+  resumeFiles?: string[];
+}
+
+export function withDefaults(saved: (Partial<JobVaultSettings> & OldSettings) | null | undefined): JobVaultSettings {
+  const { resumeFolder = "resume", resumeFiles, ...current } = saved ?? {};
+  const s = { ...DEFAULT_SETTINGS, ...current };
+  if (resumeFiles && !current.copyFiles) s.copyFiles = resumeFiles.map((f) => (resumeFolder ? `${resumeFolder}/${f}` : f));
   const stages = s.stages.length ? s.stages : DEFAULT_SETTINGS.stages;
   // Copies, so the settings tab never edits the defaults.
-  return { ...s, stages: stages.map((x) => ({ ...x })), beforeStatuses: [...s.beforeStatuses], outcomes: [...s.outcomes] };
+  return { ...s, stages: stages.map((x) => ({ ...x })), beforeStatuses: [...s.beforeStatuses], outcomes: [...s.outcomes], copyFiles: [...s.copyFiles] };
 }
 
 /** Every status, in pipeline order. */

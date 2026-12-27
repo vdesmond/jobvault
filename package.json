@@ -1,6 +1,6 @@
 {
   "name": "jobvault",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Obsidian plugin: a live Sankey of job applications kept as folders of notes, plus commands for status changes, interviews and new applications.",
   "main": "main.js",
   "type": "module",

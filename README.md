@@ -1,45 +1,68 @@
 # JobVault
 
-An Obsidian plugin for a job search kept as plain notes: one folder per application, one note per folder with the status in its properties and a dated log at the bottom. JobVault draws a live Sankey diagram of where every application went, and adds a few commands so updating a status or booking an interview is one step instead of three edits.
+An Obsidian plugin for a job search kept as plain notes, based on my personal workflow! It is designed to
+work in tandem with an agent of choice.
 
-![The application flow, hovering an outcome](docs/hover.png)
+![Application flow](docs/hover.png)
 
-## The flow
+## Using it with an agent
 
-Click the ribbon icon or run **Open application flow**: the diagram opens in its own tab, like the graph view, and fills it. The tab header has two buttons, **New application** and **Stale applications**.
+Run **Write agent instructions** once which writes an `AGENTS.md` in the applications folder with the note format using the current settings.
 
-Every application with an applied date follows a path through the stages it reached:
+Then just say what happened:
 
+- *"New application: Northwind Signal, firmware intern, New York. Here is the listing: …"*
+- *"Northwind rejected me, here is the email."*
+
+When a note does not fit the format (an unknown status, a missing date, a log line without a date), the flow tab shows a **needs attention** button that lists what to fix.
+
+Run the command again after changing the settings. It only replaces its own part of the file, so you can add your own rules around it. Everything also works by hand, with the [commands](#commands) below.
+
+## Flow
+
+Click the ribbon icon or run **Open application flow** to either start a **New application** or handle **Stale applications**.
+
+This is the expected flow:
 **Applied → OA → Interview → Offer → outcome**
 
-skipping the stages it never had, and branches off where it stopped: rejected or ghosted straight after applying, after interviews, or after an offer (*Offer → Declined*). The stages and outcomes are [yours to define](#stages-and-outcomes). Applications still open end in **Waiting**, **In progress** or **Open**.
+The stages and outcomes are [yours to define](#stages-and-outcomes). Applications still open end in **Waiting**, **In progress** or **Open**.
 
-- **Hover** a node or a band: the applications in it, with a hint (rounds done or the next interview, days waiting, offer date). For a small outcome group it also shows the log line that explains the outcome, such as the rejection email.
+Interactions:
+- **Hover** a node or a band: the applications in it, with a hint (rounds done or the next interview, days waiting, offer date, etc.). For a small outcome group it also shows the log line that explains the outcome, such as the rejection email.
 - **Hovering** lights up the whole path of those applications.
 - **Click** opens the note, or a menu when there are several.
 
-The diagram redraws by itself whenever an application note changes. There is nothing to regenerate.
-
+JobVault diagram(s) redraw by themselves whenever an application note changes.
 To put the diagram inside a note as well, add an empty code block:
-
 ````markdown
 ```jobvault-flow
 ```
 ````
 
-## How a note looks
+## Organization
+
+This is heavily opinionated and based on how I usually organize my job search documents.
 
 ```
-current-jobs/
-  Acme Radio - Firmware Intern (Lyon)/
-    job description.md
-    resume/…
+applications/
+  AGENTS.md
+  Northwind Signal - Firmware Intern (New York)/
+    application.md
+    resume/
+      resume.tex
+      resume.pdf
+    cover-letter/
+      cover-letter.tex
+      cover-letter.pdf
 ```
+
+`application.md` has the status in its properties, the listing, and a dated log at the end:
 
 ```markdown
 ---
-company: Acme Radio
+company: Northwind Signal
 role: Firmware Intern
+location: New York
 status: interview
 applied: 2026-11-10
 offered:
@@ -50,7 +73,7 @@ prep: true
 url: "https://…"
 ---
 
-The listing text…
+The job listing…
 
 ## Log
 
@@ -59,7 +82,9 @@ The listing text…
 - 2026-12-16 two technical interviews
 ```
 
-Rules the plugin relies on:
+Log lines can come from your agent, from the commands, or be typed by hand.
+
+Plugin's expectations and assumptions:
 
 - An application **reached a stage** if the stage's property is set (`offered`, any `interview_N`, …) or its status is that stage's right now. Keep the property when the status moves on.
 - Only applications with an `applied` date are drawn.
@@ -69,39 +94,36 @@ Folder names, the note name, the log heading, the stages with their statuses and
 
 ## Commands
 
-All of them act on the application of the note you have open, or ask you to pick one.
-
-| Command | What it does |
+| Command | Function|
 | --- | --- |
-| **Update status** | Sets the status and appends a dated log line (your note, or "status → x"). The first time an application reaches a stage, it also fills that stage's date (for a stage with rounds, only if you ask). |
+| **Update status** | Sets the status and appends a dated log line (your note, or "status → x"). The first time an application reaches a stage, it also fills that stage's date (for a stage with rounds, only if you ask) |
 | **Add interview** | Fills the next free `interview_N` with the date and time, the meeting link, sets the status to interview (unless it is already at a later stage), creates an interview prep note and appends a log line. Works for any stage with rounds, such as an OA. |
-| **New application** | Creates the folder (named from a pattern you can preview) and the note from your template, and can copy files such as a résumé from an earlier application to tailor. |
+| **New application** | Creates the folder (from a specified pattern) and the note from your template, and can copy files such as the résumé and cover letter from an earlier application to tailor. |
 | **Stale applications** | Lists applications still at the first stage with no log activity for 30 days (configurable), each with *Open* and *Mark ghosted* buttons. |
 | **Open application flow** | Opens the diagram in its own tab, or switches to it. Also on the ribbon. |
+| **Write agent instructions** | Writes or updates `AGENTS.md` in the applications folder. Also a button in the settings. |
 
 The same actions are on the right-click menu of an application folder (or any file in it) in the file explorer, and **New application** on the applications folder itself. When the open note belongs to an application, the status bar shows its status, with the next interview date if there is one; click it to update the status.
-
-The commands edit properties line by line instead of rewriting the YAML, so your own formatting, quoting and comments stay as they are.
 
 ## Settings
 
 | Setting | Default |
 | --- | --- |
-| Applications folder | `current-jobs` |
-| Application note | `job description.md` |
-| Template (`{{date}}` = today) | `templates/job description.md`, or a built-in one if it does not exist |
+| Applications folder | `applications` |
+| Application note | `application.md` |
+| Template (`{{date}}` = today) | empty: a built-in one |
 | Folder name pattern | `{company} - {role} ({location})` |
 | Log heading | `Log` |
 | Before applying | `saved` (the first one is the status of a new application) |
 | Outcomes | `rejected, ghosted, declined, rescinded, withdrawn` |
 | Stale applications are marked | `ghosted` |
 | Stages | Applied, OA, Interview, Offer (see below) |
-| Files copied by *New application* | `resume.tex`, `Makefile` from the `resume` subfolder |
+| Files copied by *New application* | `resume/resume.tex`, `cover-letter/cover-letter.tex` |
 | Stale after | 30 days |
 
 ### Stages and outcomes
 
-The pipeline is yours to define. **Stages** are the columns of the flow, in order; add, remove, rename or move them. The defaults:
+You can define the pipeline as you wish! **Stages** are the columns of the flow, in order; add, remove, rename or move them. The defaults:
 
 | Stage | Status | Property | Label while there | Rounds |
 | --- | --- | --- | --- | --- |
@@ -136,15 +158,11 @@ Not in the community plugin list yet. Either:
 
 ```sh
 npm install
-npm test          # unit tests for the flow model and the note edits
-npm run dev       # rebuild main.js on change
-npm run build     # type-check + production bundle
-JOBVAULT_VAULT=/path/to/vault npm run deploy   # build and copy into a vault
+npm test
+npm run dev
+npm run build
+JOBVAULT_VAULT=/path/to/vault npm run deploy
 ```
-
-Releases: `npm version patch` (updates `manifest.json` and `versions.json`), push the tag, and the release workflow attaches the files to a draft release.
-
-`src/model.ts` (flow model), `src/edits.ts` (note edits) and `src/dates.ts` do not import Obsidian and are covered by the tests in `tests/`, which run on a fictional job search (`tests/fixtures.ts`, also used for the screenshot).
 
 ## License
 

@@ -1,4 +1,5 @@
 import { App, FuzzySuggestModal, Modal, Notice, Setting } from "obsidian";
+import type { Problem } from "./check";
 import type { Job } from "./model";
 
 export class JobSuggest extends FuzzySuggestModal<Job> {
@@ -72,6 +73,30 @@ export function textField(el: HTMLElement, name: string, value: string, onChange
       t.onChange(onChange);
       if (opts.focus) window.setTimeout(() => t.inputEl.focus(), 0);
     });
+}
+
+/** Notes the flow cannot read as intended, each with the reasons. */
+export class AttentionModal extends Modal {
+  constructor(app: App, private problems: Problem[], private onOpenNote: (path: string) => void) {
+    super(app);
+  }
+
+  onOpen() {
+    this.titleEl.setText("Needs attention");
+    for (const { folder, path, issues } of this.problems) {
+      const s = new Setting(this.contentEl).setName(folder);
+      for (const text of issues) s.descEl.createDiv({ text });
+      if (path)
+        s.addButton((b) => b.setButtonText("Open").onClick(() => {
+          this.close();
+          this.onOpenNote(path);
+        }));
+    }
+  }
+
+  onClose() {
+    this.contentEl.empty();
+  }
 }
 
 export interface StaleItem {

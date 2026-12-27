@@ -47,4 +47,4 @@ const note = (d: Demo) =>
 export const demoNotes = D.map((d) => ({ folder: d.folder, fm: d.fm, text: note(d) }));
 
 export const demoJobs = (): Job[] =>
-  demoNotes.map((d) => makeJob(d.folder, `current-jobs/${d.folder}/job description.md`, d.fm, d.text, DEFAULT_SETTINGS));
+  demoNotes.map((d) => makeJob(d.folder, `applications/${d.folder}/application.md`, d.fm, d.text, DEFAULT_SETTINGS));

@@ -42,8 +42,11 @@ export class FlowRenderer {
   private lastW = 0;
   private lastH = 0;
 
-  /** fill: use the element's full height (the view); otherwise a fixed height (the code block). */
-  constructor(private containerEl: HTMLElement, private plugin: JobVaultPlugin, private fill = false) {}
+  /**
+   * fill: use the element's full height (the view); otherwise a fixed height (the code block).
+   * attentionEl: where to show how many notes need attention.
+   */
+  constructor(private containerEl: HTMLElement, private plugin: JobVaultPlugin, private fill = false, private attentionEl?: HTMLElement) {}
 
   mount() {
     this.plugin.views.add(this);
@@ -68,7 +71,13 @@ export class FlowRenderer {
   }
 
   async refresh() {
-    this.jobs = await this.plugin.loadJobs();
+    const { jobs, problems } = await this.plugin.loadChecked();
+    this.jobs = jobs;
+    this.attentionEl?.empty();
+    if (problems.length)
+      this.attentionEl
+        ?.createEl("button", { cls: "jobvault-attention", text: `${problems.length} need${problems.length === 1 ? "s" : ""} attention` })
+        .addEventListener("click", () => this.plugin.showProblems(problems));
     this.draw();
   }
 
@@ -208,7 +217,8 @@ export class FlowItemView extends ItemView {
     this.addAction("plus", "New application", () => void this.plugin.newApplication());
     this.contentEl.empty();
     this.contentEl.addClass("jobvault-view");
-    this.renderer = new FlowRenderer(this.contentEl.createDiv({ cls: "jobvault-view-chart" }), this.plugin, true);
+    const attention = this.contentEl.createDiv();
+    this.renderer = new FlowRenderer(this.contentEl.createDiv({ cls: "jobvault-view-chart" }), this.plugin, true, attention);
     this.renderer.mount();
   }
 

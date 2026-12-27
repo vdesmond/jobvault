@@ -8,6 +8,7 @@
 .jobvault-view-chart { flex: 1; min-height: 0; margin: 0; }
 .jobvault-view-chart .jobvault-empty { margin: auto; text-align: center; max-width: 360px; }
 .jobvault-view-chart:has(.jobvault-empty) { display: flex; }
+.jobvault-attention { margin-bottom: var(--size-4-3); color: var(--text-warning); }
 .jobvault-svg { display: block; overflow: visible; }
 
 .jobvault-link { fill-opacity: 0.3; cursor: pointer; transition: fill-opacity 120ms ease; }

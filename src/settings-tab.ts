@@ -31,8 +31,11 @@ export class JobVaultSettingTab extends PluginSettingTab {
     text("Folder name pattern", "Name of a new application folder. Placeholders: {company} {role} {location}.", () => s.folderPattern, (v) => (s.folderPattern = v || DEFAULT_SETTINGS.folderPattern));
     text("Log heading", "Heading of the dated log list (\"- YYYY-MM-DD …\"). It must be the last section of the note.", () => s.logHeading, (v) => (s.logHeading = v || DEFAULT_SETTINGS.logHeading));
     text("Interview prep note", "Created by \"Add interview\" in the application folder.", () => s.prepNoteName, (v) => (s.prepNoteName = v || DEFAULT_SETTINGS.prepNoteName));
-    text("Files to copy", "Comma-separated; \"New application\" copies them from an earlier application's subfolder below.", () => s.resumeFiles.join(", "), (v) => (s.resumeFiles = list(v)));
-    text("Copy subfolder", "Subfolder those files live in.", () => s.resumeFolder, (v) => (s.resumeFolder = v));
+    text("Files to copy", "Comma-separated paths inside an application folder. \"New application\" can copy them from an earlier application.", () => s.copyFiles.join(", "), (v) => (s.copyFiles = list(v)));
+    new Setting(containerEl)
+      .setName("Agent instructions")
+      .setDesc("Writes AGENTS.md in the applications folder: the note format, from these settings. Write it again after changing them.")
+      .addButton((b) => b.setButtonText("Write").onClick(() => void this.plugin.writeAgentInstructions()));
 
     new Setting(containerEl).setName("Statuses").setHeading();
     text("Before applying", "Comma-separated, not drawn in the flow. The first one is the status of a new application.", () => s.beforeStatuses.join(", "),
