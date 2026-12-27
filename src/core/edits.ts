@@ -1,19 +1,20 @@
 // Line-level edits of a note's frontmatter and log. The YAML is never re-serialized, so the
 // user's own formatting (quoting, lists, comments) is left exactly as it was.
 
+import { escapeRe } from "./model";
+import { FIELDS, newStatus, type JobVaultSettings } from "./settings";
+
 interface Bounds {
   start: number;
   end: number;
 }
 
 /** Character range of the frontmatter body (between the `---` lines), or null. */
-export function fmBounds(text: string): Bounds | null {
+function fmBounds(text: string): Bounds | null {
   if (!text.startsWith("---\n")) return null;
   const end = text.indexOf("\n---", 3);
   return end < 0 ? null : { start: 4, end: end + 1 };
 }
-
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** A scalar as YAML: dates, booleans, numbers and plain words bare, anything else JSON-quoted. */
 export function yamlValue(v: string | number | boolean): string {
@@ -82,3 +83,26 @@ export function appendLog(text: string, heading: string, date: string, msg: stri
 
 /** Fill `{{date}}` placeholders of a template. */
 export const fillTemplate = (template: string, date: string) => template.replace(/\{\{date\}\}/g, date);
+
+/** Properties a stage's own one goes after: those of the stages before it, latest first, then the status. */
+export function stageAnchors(stage: number, s: JobVaultSettings): string[] {
+  const earlier = s.stages.slice(0, stage).reverse();
+  return [...earlier.flatMap((x) => (x.rounds ? [9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) => `${x.property}${n}`) : [x.property])), FIELDS.status];
+}
+
+/** Record the next round of a stage. */
+export function addRound(text: string, stage: number, value: string, s: JobVaultSettings): { text: string; key: string; round: number } {
+  const { property } = s.stages[stage];
+  let round = 1;
+  while (fmHas(text, `${property}${round}`)) round++;
+  const key = `${property}${round}`;
+  return { text: setKey(text, key, value, [`${property}${round - 1}`, ...stageAnchors(stage, s)]), key, round };
+}
+
+/** The note of a new application when the user has no template. */
+export function defaultTemplate(s: JobVaultSettings): string {
+  const [first] = s.stages;
+  const keys = [FIELDS.company, FIELDS.role, FIELDS.location, FIELDS.country, FIELDS.status, ...(first.rounds ? [] : [first.property]), FIELDS.url];
+  const properties = keys.map((k) => (k === FIELDS.status ? `${k}: ${newStatus(s)}` : `${k}:`)).join("\n");
+  return `---\n${properties}\n---\n\n## ${s.logHeading}\n\n- {{date}} saved listing\n`;
+}

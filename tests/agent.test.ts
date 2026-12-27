@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { agentInstructions, withInstructions } from "../src/agent";
-import { checkJob, looksLikeApplication } from "../src/check";
-import { makeJob, type Frontmatter } from "../src/model";
-import { DEFAULT_SETTINGS as S, withDefaults } from "../src/settings";
+import { agentInstructions, withInstructions } from "../src/core/agent";
+import { checkJob, looksLikeApplication } from "../src/core/check";
+import { makeJob, type Frontmatter } from "../src/core/model";
+import { DEFAULT_SETTINGS as S, withDefaults } from "../src/core/settings";
 import { demoNotes } from "./fixtures";
 
 const LOG = "\n## Log\n\n- 2026-11-01 saved listing\n";
@@ -73,15 +73,5 @@ describe("attention", () => {
   it("expects a note only in folders named like an application", () => {
     expect(looksLikeApplication("Acme - Intern (New York)", S)).toBe(true);
     expect(looksLikeApplication("archive", S)).toBe(false);
-  });
-});
-
-describe("settings", () => {
-  it("carry over the files to copy from 0.1.0", () => {
-    const s = withDefaults({ resumeFolder: "cv", resumeFiles: ["cv.tex", "Makefile"] });
-    expect(s.copyFiles).toEqual(["cv/cv.tex", "cv/Makefile"]);
-    expect(s).not.toHaveProperty("resumeFiles");
-    expect(withDefaults({ resumeFolder: "", resumeFiles: ["cv.tex"] }).copyFiles).toEqual(["cv.tex"]);
-    expect(withDefaults(null).copyFiles).toEqual(S.copyFiles);
   });
 });

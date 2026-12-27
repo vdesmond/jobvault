@@ -1,5 +1,3 @@
-// Settings types and defaults. No Obsidian imports here, so the model stays unit-testable.
-
 /** Properties the commands read and write. The dates that drive the flow belong to the stages. */
 export const FIELDS = {
   status: "status",
@@ -81,20 +79,15 @@ export const DEFAULT_SETTINGS: JobVaultSettings = {
   showClosed: false,
 };
 
-/** Settings of 0.1.0: files to copy, all from one subfolder. */
-interface OldSettings {
-  resumeFolder?: string;
-  resumeFiles?: string[];
-}
-
-export function withDefaults(saved: (Partial<JobVaultSettings> & OldSettings) | null | undefined): JobVaultSettings {
-  const { resumeFolder = "resume", resumeFiles, ...current } = saved ?? {};
-  const s = { ...DEFAULT_SETTINGS, ...current };
-  if (resumeFiles && !current.copyFiles) s.copyFiles = resumeFiles.map((f) => (resumeFolder ? `${resumeFolder}/${f}` : f));
+export function withDefaults(saved: Partial<JobVaultSettings> | null): JobVaultSettings {
+  const s = { ...DEFAULT_SETTINGS, ...saved };
   const stages = s.stages.length ? s.stages : DEFAULT_SETTINGS.stages;
   // Copies, so the settings tab never edits the defaults.
   return { ...s, stages: stages.map((x) => ({ ...x })), beforeStatuses: [...s.beforeStatuses], outcomes: [...s.outcomes], copyFiles: [...s.copyFiles] };
 }
+
+/** Status of a new application. */
+export const newStatus = (s: JobVaultSettings): string => s.beforeStatuses[0] ?? "saved";
 
 /** Every status, in pipeline order. */
 export const allStatuses = (s: JobVaultSettings): string[] => [

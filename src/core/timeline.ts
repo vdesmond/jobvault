@@ -1,6 +1,5 @@
-// The timeline model: applications → rows of dated events, and where they go on a time axis. Pure, no Obsidian imports.
 import { daysSince, isDate, isoDate, isoMinute, parseDate, shortDate } from "./dates";
-import { endStep, hasApplied, reason, stageDates, statusOf, type Job } from "./model";
+import { endStep, escapeRe, hasApplied, reason, stageDates, statusOf, type Job } from "./model";
 import type { JobVaultSettings } from "./settings";
 
 const DAY = 86_400_000;
@@ -39,10 +38,9 @@ export interface Timeline {
   closed: TimelineRow[];
 }
 
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Whole words; longer ones also with an ending ("interviews", "offered"). */
 const mentions = (text: string, words: string[]) =>
-  words.some((w) => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(w)}${w.length > 3 ? "" : "(?![\\p{L}\\p{N}])"}`, "iu").test(text));
+  words.some((w) => new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRe(w)}${w.length > 3 ? "" : "(?![\\p{L}\\p{N}])"}`, "iu").test(text));
 const day = (date: string) => date.slice(0, 10);
 
 function makeRow(job: Job, s: JobVaultSettings, now: Date): TimelineRow | null {

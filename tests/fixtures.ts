@@ -1,6 +1,6 @@
 // A fictional job search, used by the tests and for the README screenshot.
-import { makeJob, type Frontmatter, type Job } from "../src/model";
-import { DEFAULT_SETTINGS } from "../src/settings";
+import { makeJob, type Frontmatter, type Job } from "../src/core/model";
+import { DEFAULT_SETTINGS } from "../src/core/settings";
 
 interface Demo {
   folder: string;

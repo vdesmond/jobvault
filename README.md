@@ -1,22 +1,24 @@
-# JobVault
+<div align="center">
+  <img src="docs/banner.png" width="800" alt="JobVault">
+  <p><em>A minimal, opinionated job tracker with Sankey and timelines.</em></p>
+</div>
 
-An Obsidian plugin for a job search kept as plain notes, based on my personal workflow! It is designed to
-work in tandem with an agent of choice.
+JobVault is an Obsidian plugin that grew out of how I organized my own job applications with my agent. It is simple to set up and understand, doesn't have too many distracting functionalities and is designed to work in tandem with an agent of choice.
 
-![Application flow](docs/hover.png)
+![Application flow](docs/flow.png)
 
 ## Using it with an agent
 
-Run **Write agent instructions** once which writes an `AGENTS.md` in the applications folder with the note format using the current settings.
+You can use the **Write agent instructions** command once which writes an `AGENTS.md` in the applications folder with the note format using the current settings.
 
-Then just say what happened:
+After which standard agentic flow works:
 
-- *"New application: Northwind Signal, firmware intern, New York. Here is the listing: …"*
-- *"Northwind rejected me, here is the email."*
+- *"New application: Northwind Signal, firmware intern, New York. Here is the listing: …"* -> New folder and note is created with the JD and front matter.
+- *"Northwind rejected me, here is the email."* -> The note is updated with the outcome and date.
 
 When a note does not fit the format (an unknown status, a missing date, a rating stored as text, a log line without a date), the flow tab shows a **needs attention** button that lists what to fix.
 
-Run the command again after changing the settings. It only replaces its own part of the file, so you can add your own rules around it. Everything also works by hand, with the [commands](#commands) below.
+Please run the command again after changing the settings! It only replaces its own part of the file, so you can add your own rules around it. Everything also works by hand, with the [commands](#commands) below.
 
 ## Flow
 
@@ -41,14 +43,13 @@ To put the diagram inside a note as well, add an empty code block:
 
 ## Timeline
 
-The switch at the top of the tab goes from **Flow** to **Timeline**: one row per application, from the day you applied to the outcome or today.
+Switch between **Flow** and **Timeline** at the top of the tab.
 
 ![Application timeline](docs/timeline.png)
 
-- Each **marker** is something that happened: applied, a round, an offer, the outcome. The band takes the colour of the furthest stage reached.
-- An **outlined** marker has not happened yet: a planned interview, or a stage whose date is not recorded.
+- An **outlined** marker has not happened yet, usually a future interview or has no date recorded.
 - **Stale** applications fade out after their last activity instead of ending in a marker.
-- **Closed** applications are folded away under the active ones; click the heading to show them.
+- **Closed** applications are folded away under the active ones.
 - Hover and click work as in the flow.
 
 Outcomes have no date of their own: the timeline takes it from the log line that explains the outcome.
@@ -96,9 +97,9 @@ The job listing…
 - 2026-12-16 two technical interviews
 ```
 
-Log lines can come from your agent, from the commands, or be typed by hand.
+Log lines can come from your agent, from you via the commands or just direct editing.
 
-Plugin's expectations and assumptions:
+The plugin has certain expectations and assumptions:
 
 - An application **reached a stage** if the stage's property is set (`offered`, any `interview_N`, …) or its status is that stage's right now. Keep the property when the status moves on.
 - Only applications with an `applied` date are drawn.
@@ -108,7 +109,7 @@ Folder names, the note name, the log heading, the stages with their statuses and
 
 ## Commands
 
-| Command | Function|
+| Command | Function |
 | --- | --- |
 | **Update status** | Sets the status and appends a dated log line (your note, or "status → x"). The first time an application reaches a stage, it also fills that stage's date (for a stage with rounds, only if you ask) |
 | **Add interview** | Fills the next free `interview_N` with the date and time, the meeting link, sets the status to interview (unless it is already at a later stage), creates an interview prep note and appends a log line. Works for any stage with rounds, such as an OA. |
@@ -152,7 +153,7 @@ The status only says where an application is now; the property records that it g
 
 ### Colours
 
-Each node colour is a CSS variable named after its label, so a [CSS snippet](https://help.obsidian.md/snippets) can change it:
+It is possible to configure colors via variables in a [CSS snippet](https://help.obsidian.md/snippets):
 
 ```css
 body {
@@ -170,6 +171,8 @@ Not in the community plugin list yet. Either:
 
 ## Development
 
+Since this is heavily opinionated and opinions differ, feel free to fork and modify it to suit your needs.
+
 ```sh
 npm install
 npm test
@@ -177,6 +180,8 @@ npm run dev
 npm run build
 JOBVAULT_VAULT=/path/to/vault npm run deploy
 ```
+
+`npm run deploy` builds the plugin and copies it into that vault. You'd have to enable JobVault under *Settings → Community plugins* for the first time and after that, reload it there to pick up changes.
 
 ## License
 

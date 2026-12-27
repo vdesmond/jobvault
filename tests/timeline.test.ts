@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { makeJob } from "../src/model";
-import { DEFAULT_SETTINGS as S, withDefaults } from "../src/settings";
-import { buildTimeline, shapeRow, timeRange, type TimelineRow } from "../src/timeline";
+import { makeJob } from "../src/core/model";
+import { DEFAULT_SETTINGS as S, withDefaults } from "../src/core/settings";
+import { buildTimeline, shapeRow, timeRange, type TimelineRow } from "../src/core/timeline";
 import { demoJobs } from "./fixtures";
 
 const NOW = new Date(2026, 11, 23, 12, 0);

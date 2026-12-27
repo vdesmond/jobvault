@@ -10,7 +10,7 @@
     "isolatedModules": true,
     "importHelpers": false,
     "skipLibCheck": true,
-    "lib": ["DOM", "DOM.Iterable", "ES2021"]
+    "lib": ["DOM", "DOM.Iterable", "ES2022"]
   },
   "include": ["src/**/*.ts", "tests/**/*.ts"]
 }

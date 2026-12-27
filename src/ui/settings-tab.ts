@@ -1,6 +1,7 @@
 import { App, PluginSettingTab, Setting, type DropdownComponent } from "obsidian";
-import type JobVaultPlugin from "./main";
-import { DEFAULT_SETTINGS, type Stage } from "./settings";
+import { writeAgentInstructions } from "../commands/agent-instructions";
+import { DEFAULT_SETTINGS, type Stage } from "../core/settings";
+import type JobVaultPlugin from "../main";
 
 const list = (v: string) => v.split(",").map((x) => x.trim()).filter(Boolean);
 
@@ -24,7 +25,6 @@ export class JobVaultSettingTab extends PluginSettingTab {
         }),
       );
 
-    new Setting(containerEl).setName("Files").setHeading();
     text("Applications folder", "One subfolder per application.", () => s.jobsFolder, (v) => (s.jobsFolder = v || DEFAULT_SETTINGS.jobsFolder));
     text("Application note", "Name of the tracking note inside each application folder.", () => s.noteName, (v) => (s.noteName = v || DEFAULT_SETTINGS.noteName));
     text("Template", "Template for new application notes. {{date}} becomes today. Leave empty for a built-in one.", () => s.templatePath, (v) => (s.templatePath = v));
@@ -35,7 +35,7 @@ export class JobVaultSettingTab extends PluginSettingTab {
     new Setting(containerEl)
       .setName("Agent instructions")
       .setDesc("Writes AGENTS.md in the applications folder: the note format, from these settings. Write it again after changing them.")
-      .addButton((b) => b.setButtonText("Write").onClick(() => void this.plugin.writeAgentInstructions()));
+      .addButton((b) => b.setButtonText("Write").onClick(() => void writeAgentInstructions(this.plugin)));
 
     new Setting(containerEl).setName("Statuses").setHeading();
     text("Before applying", "Comma-separated, not drawn in the flow. The first one is the status of a new application.", () => s.beforeStatuses.join(", "),

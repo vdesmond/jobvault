@@ -1,63 +1,10 @@
-// The live Sankey of the applications: a dedicated view (its own tab) and the optional
-// ```jobvault-flow``` code block, both drawn by FlowRenderer.
-import { ItemView, MarkdownRenderChild, type WorkspaceLeaf } from "obsidian";
-import type { Problem } from "./check";
-import type JobVaultPlugin from "./main";
-import { layoutFlow, NODE_W } from "./layout";
-import { buildFlow, colorVar, hint, lastActivity, rankNodes, reason, type Flow, type FlowNode, type Job } from "./model";
-import { TimelineRenderer } from "./timeline-view";
-
-const SVG = "http://www.w3.org/2000/svg";
-const FALLBACK: Record<string, string> = {
-  Applied: "#4a90d9", OA: "#d4ac0d", Interview: "#ef8a2b", Offer: "#3fa35b",
-  Waiting: "#8ab6e8", "OA pending": "#e6cb5c", "In progress": "#f5b56e", Open: "#80cc94",
-  Rejected: "#d9534f", Ghosted: "#9a7550", Declined: "#9466d2", Rescinded: "#c2568f", Withdrawn: "#7d86a8", Saved: "#9e9e9e",
-};
-/** Colours for labels of the user's own: picked by name, so a label keeps its colour. */
-const PALETTE = ["#4fa8a0", "#b07cc6", "#c98b3c", "#6f8fd6", "#c96f6f", "#7fa650"];
-function fallback(label: string): string {
-  const base = label.replace(/ \d+$/, ""); // "Interview 2" looks like "Interview"
-  let h = 0;
-  for (const c of base) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return FALLBACK[base] ?? PALETTE[h % PALETTE.length];
-}
-export const fill = (label: string) => `var(${colorVar(label)}, ${fallback(label)})`;
+import { MarkdownRenderChild } from "obsidian";
+import { layoutFlow, NODE_W } from "../core/flow-layout";
+import { buildFlow, hint, lastActivity, rankNodes, reason, type Flow, type FlowNode, type Job } from "../core/model";
+import type JobVaultPlugin from "../main";
+import { fill, logText, moveTip, showAttention, svgEl, type Renderer } from "./draw";
 
 const BLOCK_H = 380, MIN_H = 300, TIP_MAX = 15;
-
-export function svgEl<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>, parent?: Element) {
-  const el = activeDocument.createElementNS(SVG, tag);
-  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
-  parent?.appendChild(el);
-  return el;
-}
-
-/** Something that draws the applications and follows their changes. */
-export interface Renderer {
-  mount(): void;
-  unmount(): void;
-  refresh(): Promise<void>;
-}
-
-/** The button with the number of notes that need attention; nothing if all are fine. */
-export function showAttention(el: HTMLElement | undefined, plugin: JobVaultPlugin, problems: Problem[]) {
-  el?.empty();
-  if (!el || !problems.length) return;
-  el.createEl("button", { cls: "jobvault-attention", text: `${problems.length} need${problems.length === 1 ? "s" : ""} attention` })
-    .addEventListener("click", () => plugin.showProblems(problems));
-}
-
-/** Keep a tooltip next to the pointer, inside the window. */
-export function moveTip(tip: HTMLElement, e: MouseEvent) {
-  const pad = 14, win = activeWindow;
-  const w = tip.offsetWidth, h = tip.offsetHeight;
-  let x = e.clientX + pad, y = e.clientY + pad;
-  if (x + w > win.innerWidth - 8) x = e.clientX - w - pad;
-  if (y + h > win.innerHeight - 8) y = Math.max(8, e.clientY - h - pad);
-  tip.setCssStyles({ left: `${x}px`, top: `${y}px` });
-}
-
-export const VIEW_TYPE = "jobvault-flow";
 
 /** Draws the Sankey into an element and keeps it in sync with the notes and the element size. */
 export class FlowRenderer implements Renderer {
@@ -76,7 +23,7 @@ export class FlowRenderer implements Renderer {
   constructor(private containerEl: HTMLElement, private plugin: JobVaultPlugin, private fill = false, private attentionEl?: HTMLElement) {}
 
   mount() {
-    this.plugin.views.add(this);
+    this.plugin.renderers.add(this);
     this.containerEl.addClass("jobvault-flow");
     this.tip = activeDocument.body.createDiv({ cls: "jobvault-tip" });
     this.ro = new ResizeObserver(() => {
@@ -92,13 +39,13 @@ export class FlowRenderer implements Renderer {
   }
 
   unmount() {
-    this.plugin.views.delete(this);
+    this.plugin.renderers.delete(this);
     this.ro.disconnect();
     this.tip.remove();
   }
 
   async refresh() {
-    const { jobs, problems } = await this.plugin.loadChecked();
+    const { jobs, problems } = await this.plugin.store.load();
     this.jobs = jobs;
     showAttention(this.attentionEl, this.plugin, problems);
     this.draw();
@@ -186,7 +133,7 @@ export class FlowRenderer implements Renderer {
       line.createSpan({ cls: "jobvault-tip-role", text: j.role });
       line.createSpan({ cls: "jobvault-tip-hint", text: hint(j, node, s) });
       const why = detailed ? reason(j) : undefined;
-      if (why) row.createDiv({ cls: "jobvault-tip-log", text: why.text.length > 140 ? why.text.slice(0, 139).trimEnd() + "…" : why.text });
+      if (why) row.createDiv({ cls: "jobvault-tip-log", text: logText(why) });
     }
     if (jobs.length > TIP_MAX) tip.createDiv({ cls: "jobvault-tip-more", text: `+${jobs.length - TIP_MAX} more · click to list` });
     tip.addClass("is-visible");
@@ -205,63 +152,5 @@ export class FlowBlock extends MarkdownRenderChild {
   }
   onunload() {
     this.renderer.unmount();
-  }
-}
-
-/** The application flow in its own tab. */
-export class FlowItemView extends ItemView {
-  private renderer: Renderer | null = null;
-
-  constructor(leaf: WorkspaceLeaf, private plugin: JobVaultPlugin) {
-    super(leaf);
-  }
-
-  getViewType() {
-    return VIEW_TYPE;
-  }
-  getDisplayText() {
-    return "Application flow";
-  }
-  getIcon() {
-    return "waypoints";
-  }
-
-  async onOpen() {
-    this.addAction("hourglass", "Stale applications", () => void this.plugin.stale());
-    this.addAction("plus", "New application", () => void this.plugin.newApplication());
-    this.contentEl.empty();
-    this.contentEl.addClass("jobvault-view");
-    const bar = this.contentEl.createDiv({ cls: "jobvault-view-bar" });
-    const tabs = bar.createDiv({ cls: "jobvault-view-switch" });
-    const attention = bar.createDiv();
-    const body = this.contentEl.createDiv({ cls: "jobvault-view-body" });
-    const buttons = (["flow", "timeline"] as const).map((view) => {
-      const el = tabs.createEl("button", { text: view === "flow" ? "Flow" : "Timeline" });
-      el.addEventListener("click", () => {
-        if (el.hasClass("is-active")) return;
-        this.plugin.settings.view = view;
-        void this.plugin.saveSettings();
-        show(view);
-      });
-      return { view, el };
-    });
-    const show = (view: "flow" | "timeline") => {
-      this.renderer?.unmount();
-      body.empty();
-      attention.empty();
-      for (const b of buttons) {
-        b.el.toggleClass("is-active", b.view === view);
-        b.el.setAttribute("aria-pressed", String(b.view === view));
-      }
-      const chart = body.createDiv({ cls: view === "flow" ? "jobvault-view-chart" : "" });
-      this.renderer = view === "flow" ? new FlowRenderer(chart, this.plugin, true, attention) : new TimelineRenderer(chart, this.plugin, attention);
-      this.renderer.mount();
-    };
-    show(this.plugin.settings.view === "timeline" ? "timeline" : "flow");
-  }
-
-  async onClose() {
-    this.renderer?.unmount();
-    this.renderer = null;
   }
 }

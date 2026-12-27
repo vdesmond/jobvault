@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { appendLog, fillTemplate, fmHas, setKey, yamlValue } from "../src/edits";
+import { addRound, appendLog, defaultTemplate, fillTemplate, fmHas, setKey, yamlValue } from "../src/core/edits";
+import { DEFAULT_SETTINGS as S } from "../src/core/settings";
 
 const NOTE = `---
 company: Acme
@@ -91,4 +92,16 @@ describe("appendLog", () => {
 
 it("fills {{date}} in templates", () => {
   expect(fillTemplate("- {{date}} saved listing\n{{date}}", "2026-12-23")).toBe("- 2026-12-23 saved listing\n2026-12-23");
+});
+
+it("records rounds in order, next to the ones before", () => {
+  const one = addRound(NOTE, 2, "2027-01-14T09:30:00", S);
+  expect(one).toMatchObject({ key: "interview_1", round: 1 });
+  const two = addRound(one.text, 2, "2027-01-20T09:30:00", S);
+  expect(two.round).toBe(2);
+  expect(two.text).toContain("interview_1: 2027-01-14T09:30:00\ninterview_2: 2027-01-20T09:30:00\nmeeting:");
+});
+
+it("has a template that starts with the first status", () => {
+  expect(defaultTemplate(S)).toContain("status: saved\napplied:\nurl:");
 });

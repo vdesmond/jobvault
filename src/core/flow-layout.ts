@@ -1,4 +1,3 @@
-// Sankey layout: positions of nodes and the band of each link. Pure, no Obsidian imports.
 import type { Flow, FlowLink, FlowNode } from "./model";
 
 export const NODE_W = 10;
@@ -23,6 +22,7 @@ export interface Layout {
   bands: Map<FlowLink, string>;
 }
 
+/** Positions of the nodes, and the band of each link. */
 export function layoutFlow(flow: Flow, W: number, H: number, compare: (a: FlowNode, b: FlowNode) => number): Layout {
   const ncol = Math.max(...flow.nodes.map((n) => n.col)) + 1;
   const slotOf = new Map<FlowNode, Slot>();

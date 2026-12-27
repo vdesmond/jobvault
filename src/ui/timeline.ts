@@ -1,14 +1,13 @@
-// The timeline of the applications: one row each, drawn like the flow (solid markers, translucent bands).
-import type JobVaultPlugin from "./main";
-import { daysSince, shortDate } from "./dates";
-import { fill, moveTip, showAttention, svgEl, type Renderer } from "./flow-view";
-import { reason, type Job } from "./model";
-import { buildTimeline, shapeRow, timeRange, type TimelineRow } from "./timeline";
+import { daysSince, MONTHS, shortDate } from "../core/dates";
+import { reason, type Job } from "../core/model";
+import { buildTimeline, shapeRow, timeRange, type TimelineRow } from "../core/timeline";
+import type JobVaultPlugin from "../main";
+import { fill, logText, moveTip, showAttention, svgEl, type Renderer } from "./draw";
 
 const AXIS_H = 32, ROW_H = 28, CLOSED_ROW_H = 20, HEAD_H = 34, MIN_W = 560;
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 let gradients = 0;
 
+/** Draws one row per application over time, and keeps it in sync with the notes and the element size. */
 export class TimelineRenderer implements Renderer {
   private jobs: Job[] | null = null;
   private rows: Element[][] = [];
@@ -19,7 +18,7 @@ export class TimelineRenderer implements Renderer {
   constructor(private containerEl: HTMLElement, private plugin: JobVaultPlugin, private attentionEl?: HTMLElement) {}
 
   mount() {
-    this.plugin.views.add(this);
+    this.plugin.renderers.add(this);
     this.containerEl.addClass("jobvault-timeline");
     this.tip = activeDocument.body.createDiv({ cls: "jobvault-tip" });
     this.ro = new ResizeObserver(() => {
@@ -31,13 +30,13 @@ export class TimelineRenderer implements Renderer {
   }
 
   unmount() {
-    this.plugin.views.delete(this);
+    this.plugin.renderers.delete(this);
     this.ro.disconnect();
     this.tip.remove();
   }
 
   async refresh() {
-    const { jobs, problems } = await this.plugin.loadChecked();
+    const { jobs, problems } = await this.plugin.store.load();
     this.jobs = jobs;
     showAttention(this.attentionEl, this.plugin, problems);
     this.draw();
@@ -191,7 +190,7 @@ export class TimelineRenderer implements Renderer {
       const days = daysSince(r.events[0].date, new Date(`${r.end}T00:00:00`));
       line(r.label, r.faded ? `quiet since ${shortDate(r.last)}` : `${shortDate(r.end)} · ${days}d`, fill(r.label));
       const why = r.faded ? undefined : reason(r.job);
-      if (why) tip.createDiv({ cls: "jobvault-tip-log", text: why.text.length > 140 ? why.text.slice(0, 139).trimEnd() + "…" : why.text });
+      if (why) tip.createDiv({ cls: "jobvault-tip-log", text: logText(why) });
     }
     tip.addClass("is-visible");
   }

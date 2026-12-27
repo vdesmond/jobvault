@@ -1,14 +1,14 @@
-// Instructions for coding agents that keep the application notes: the note format, written from the settings.
-import { FIELDS, type JobVaultSettings } from "./settings";
+import { allStatuses, FIELDS, newStatus, type JobVaultSettings } from "./settings";
 
 const START = "<!-- jobvault:start (generated: edits between these markers are overwritten) -->";
 const END = "<!-- jobvault:end -->";
 const code = (x: string) => `\`${x}\``;
 
+/** The note format for an agent, written from the settings. */
 export function agentInstructions(s: JobVaultSettings): string {
   const [first] = s.stages;
   const firstKey = first.rounds ? `${first.property}1` : first.property;
-  const saved = s.beforeStatuses[0] ?? "saved";
+  const saved = newStatus(s);
   const rounds = s.stages.filter((x) => x.rounds);
   const example = rounds[rounds.length - 1];
   const stageRow = (x: (typeof s.stages)[number]) =>
@@ -40,7 +40,7 @@ The job listing.
 - 2026-11-10 applied
 \`\`\`
 
-- Use exactly one of these statuses, spelled as here: ${[...s.beforeStatuses, ...s.stages.map((x) => x.status), ...s.outcomes].map(code).join(", ")}.
+- Use exactly one of these statuses, spelled as here: ${allStatuses(s).map(code).join(", ")}.
 - ${code(FIELDS.rating)}, if used, is a plain number without quotes: ${code(`${FIELDS.rating}: 4`)}.
 - Leave other properties and the text of the note as they are.
 

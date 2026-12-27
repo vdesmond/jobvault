@@ -1,4 +1,3 @@
-// The flow model: applications → stage paths → Sankey nodes and links. Pure, no Obsidian imports.
 import { daysSince, isoMinute, shortDate } from "./dates";
 import { FIELDS, type JobVaultSettings, type Stage } from "./settings";
 
@@ -52,12 +51,11 @@ export interface Flow {
   links: FlowLink[];
 }
 
-export const has = (v: unknown) => v !== null && v !== undefined && String(v).trim() !== "";
-const str = (v: unknown) => (has(v) ? String(v).trim() : "");
+/** A property as text; lists and nested values count as empty. */
+const str = (v: unknown) => (typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v).trim() : "");
+export const has = (v: unknown) => str(v) !== "";
 const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-// ---------- notes ----------
+export const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export function parseLogs(text: string, heading: string): LogEntry[] {
   const m = new RegExp(`^#+ ${escapeRe(heading)}[ \\t]*$`, "m").exec(text);
@@ -127,8 +125,6 @@ export const hasApplied = (job: Job, s: JobVaultSettings) => stageDates(job.fm, 
 
 export const lastActivity = (job: Job, s: JobVaultSettings): string =>
   [...stageDates(job.fm, s.stages[0]), ...job.logs.map((l) => l.date)].sort().pop() ?? "";
-
-// ---------- flow ----------
 
 /** Where a status puts an application: still open at a stage, or an outcome. */
 export function endStep(status: string, s: JobVaultSettings): Step {
@@ -200,8 +196,6 @@ export function rankNodes(s: JobVaultSettings) {
   };
   return (a: FlowNode, b: FlowNode) => rank(a) - rank(b) || a.label.localeCompare(b.label);
 }
-
-// ---------- hover details ----------
 
 /** Words that explain common outcomes and stages in a log line; any other status is searched by its own name. */
 const REASON: Record<string, RegExp> = {

@@ -1,8 +1,8 @@
-// Finds notes the flow cannot read as intended, which it would otherwise skip or misplace silently.
 import { isDate } from "./dates";
 import { folderRegex, has, hasApplied, stageDates, stageIndex, statusOf, type Job } from "./model";
 import { allStatuses, FIELDS, type JobVaultSettings } from "./settings";
 
+/** A note the flow would skip or misplace. */
 export interface Problem {
   folder: string;
   /** Vault path of the note, or null when it is missing. */

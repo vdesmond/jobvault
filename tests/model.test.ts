@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { buildFlow, folderName, folderRegex, hint, makeJob, parseLogs, pathOf, rankNodes, reason, type Job, type Step } from "../src/model";
-import { layoutFlow } from "../src/layout";
-import { DEFAULT_SETTINGS as S, withDefaults } from "../src/settings";
+import { buildFlow, folderName, folderRegex, hint, makeJob, parseLogs, pathOf, rankNodes, reason, type Job, type Step } from "../src/core/model";
+import { layoutFlow } from "../src/core/flow-layout";
+import { DEFAULT_SETTINGS as S, withDefaults } from "../src/core/settings";
 import { demoJobs } from "./fixtures";
 
 const NOW = new Date(2026, 11, 23, 12, 0);

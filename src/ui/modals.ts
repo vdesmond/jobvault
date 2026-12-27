@@ -1,6 +1,11 @@
 import { App, FuzzySuggestModal, Modal, Notice, Setting } from "obsidian";
-import type { Problem } from "./check";
-import type { Job } from "./model";
+import type { Problem } from "../core/check";
+import type { Job } from "../core/model";
+
+export function showError(e: unknown) {
+  console.error(e);
+  new Notice(`JobVault: ${e instanceof Error ? e.message : String(e)}`);
+}
 
 export class JobSuggest extends FuzzySuggestModal<Job> {
   constructor(app: App, private jobs: Job[], private onPick: (job: Job) => void) {
@@ -18,14 +23,14 @@ export class JobSuggest extends FuzzySuggestModal<Job> {
   }
 }
 
-/** A modal form: `build` adds the fields, `onSubmit` runs on the button or Enter; return false to keep it open. */
+/** A form: `build` adds the fields, `onSubmit` runs on the button or Enter. An error keeps it open. */
 export class FormModal extends Modal {
   constructor(
     app: App,
     private title: string,
     private build: (el: HTMLElement) => void,
     private submitText: string,
-    private onSubmit: () => Promise<boolean | void> | boolean | void,
+    private onSubmit: () => Promise<void>,
   ) {
     super(app);
   }
@@ -35,15 +40,15 @@ export class FormModal extends Modal {
     this.build(this.contentEl);
     const submit = async () => {
       try {
-        if ((await this.onSubmit()) !== false) this.close();
+        await this.onSubmit();
+        this.close();
       } catch (e) {
-        console.error(e);
-        new Notice(`JobVault: ${e instanceof Error ? e.message : String(e)}`);
+        showError(e);
       }
     };
     new Setting(this.contentEl).addButton((b) => b.setButtonText(this.submitText).setCta().onClick(submit));
     this.scope.register([], "Enter", (e) => {
-      if (e.isComposing || (e.target instanceof HTMLElement && e.target.tagName === "TEXTAREA")) return;
+      if (e.isComposing || (e.targetNode?.instanceOf(HTMLTextAreaElement))) return;
       e.preventDefault();
       void submit();
       return false;
