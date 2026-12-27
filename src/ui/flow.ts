@@ -64,6 +64,7 @@ export class FlowRenderer implements Renderer {
     el.empty();
 
     const flow = (this.flow = buildFlow(this.jobs, s));
+    el.toggleClass("is-empty", !flow.nodes.length);
     if (!flow.nodes.length) {
       const empty = el.createDiv({ cls: "jobvault-empty" });
       empty.createDiv({ text: `No applications with "${s.stages[0].property}${s.stages[0].rounds ? "1" : ""}" set yet.` });

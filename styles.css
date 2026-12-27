@@ -4,7 +4,7 @@
 .jobvault-view { display: flex; flex-direction: column; padding: var(--size-4-6) var(--size-4-8); }
 .jobvault-view-chart { flex: 1; min-height: 0; margin: 0; }
 .jobvault-view-chart .jobvault-empty { margin: auto; text-align: center; max-width: 360px; }
-.jobvault-view-chart:has(.jobvault-empty) { display: flex; }
+.jobvault-view-chart.is-empty { display: flex; }
 .jobvault-view-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--size-4-3); min-height: 30px; margin-bottom: var(--size-4-4); }
 .jobvault-view-switch { display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-m, 8px); background: var(--background-secondary); }
 .jobvault-view-switch button { height: 26px; padding: 0 12px; background: none; box-shadow: none; color: var(--text-muted); font-size: var(--font-ui-small); }

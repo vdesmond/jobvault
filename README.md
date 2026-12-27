@@ -164,8 +164,7 @@ body {
 
 ## Install
 
-Not in the community plugin list yet. Either:
-
+- **Community plugins**: search for JobVault under *Settings → Community plugins → Browse*, or open its [page](https://community.obsidian.md/plugins/jobvault).
 - **BRAT**: install [BRAT](https://github.com/TfTHacker/obsidian42-brat), then *Add beta plugin* → `vdesmond/jobvault`.
 - **Manually**: download `main.js`, `manifest.json` and `styles.css` from the latest [release](https://github.com/vdesmond/jobvault/releases) into `<vault>/.obsidian/plugins/jobvault/`, then enable JobVault under *Settings → Community plugins*.
 
