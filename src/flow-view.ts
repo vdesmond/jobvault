@@ -1,9 +1,11 @@
 // The live Sankey of the applications: a dedicated view (its own tab) and the optional
 // ```jobvault-flow``` code block, both drawn by FlowRenderer.
 import { ItemView, MarkdownRenderChild, type WorkspaceLeaf } from "obsidian";
+import type { Problem } from "./check";
 import type JobVaultPlugin from "./main";
 import { layoutFlow, NODE_W } from "./layout";
 import { buildFlow, colorVar, hint, lastActivity, rankNodes, reason, type Flow, type FlowNode, type Job } from "./model";
+import { TimelineRenderer } from "./timeline-view";
 
 const SVG = "http://www.w3.org/2000/svg";
 const FALLBACK: Record<string, string> = {
@@ -23,17 +25,42 @@ export const fill = (label: string) => `var(${colorVar(label)}, ${fallback(label
 
 const BLOCK_H = 380, MIN_H = 300, TIP_MAX = 15;
 
-function svgEl<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>, parent?: Element) {
+export function svgEl<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>, parent?: Element) {
   const el = activeDocument.createElementNS(SVG, tag);
   for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
   parent?.appendChild(el);
   return el;
 }
 
+/** Something that draws the applications and follows their changes. */
+export interface Renderer {
+  mount(): void;
+  unmount(): void;
+  refresh(): Promise<void>;
+}
+
+/** The button with the number of notes that need attention; nothing if all are fine. */
+export function showAttention(el: HTMLElement | undefined, plugin: JobVaultPlugin, problems: Problem[]) {
+  el?.empty();
+  if (!el || !problems.length) return;
+  el.createEl("button", { cls: "jobvault-attention", text: `${problems.length} need${problems.length === 1 ? "s" : ""} attention` })
+    .addEventListener("click", () => plugin.showProblems(problems));
+}
+
+/** Keep a tooltip next to the pointer, inside the window. */
+export function moveTip(tip: HTMLElement, e: MouseEvent) {
+  const pad = 14, win = activeWindow;
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  let x = e.clientX + pad, y = e.clientY + pad;
+  if (x + w > win.innerWidth - 8) x = e.clientX - w - pad;
+  if (y + h > win.innerHeight - 8) y = Math.max(8, e.clientY - h - pad);
+  tip.setCssStyles({ left: `${x}px`, top: `${y}px` });
+}
+
 export const VIEW_TYPE = "jobvault-flow";
 
 /** Draws the Sankey into an element and keeps it in sync with the notes and the element size. */
-export class FlowRenderer {
+export class FlowRenderer implements Renderer {
   private jobs: Job[] | null = null;
   private flow: Flow | null = null;
   private linkEls = new Map<string, SVGPathElement>();
@@ -73,11 +100,7 @@ export class FlowRenderer {
   async refresh() {
     const { jobs, problems } = await this.plugin.loadChecked();
     this.jobs = jobs;
-    this.attentionEl?.empty();
-    if (problems.length)
-      this.attentionEl
-        ?.createEl("button", { cls: "jobvault-attention", text: `${problems.length} need${problems.length === 1 ? "s" : ""} attention` })
-        .addEventListener("click", () => this.plugin.showProblems(problems));
+    showAttention(this.attentionEl, this.plugin, problems);
     this.draw();
   }
 
@@ -130,7 +153,7 @@ export class FlowRenderer {
 
   private bind(el: SVGElement, jobs: Job[], node: FlowNode, title: string) {
     el.addEventListener("mouseenter", () => { this.highlight(jobs); this.showTip(jobs, node, title); });
-    el.addEventListener("mousemove", (e) => this.moveTip(e));
+    el.addEventListener("mousemove", (e) => moveTip(this.tip, e));
     el.addEventListener("mouseleave", () => { this.highlight(null); this.tip.removeClass("is-visible"); });
     el.addEventListener("click", (e) => this.plugin.openJobs(jobs, e));
   }
@@ -168,15 +191,6 @@ export class FlowRenderer {
     if (jobs.length > TIP_MAX) tip.createDiv({ cls: "jobvault-tip-more", text: `+${jobs.length - TIP_MAX} more · click to list` });
     tip.addClass("is-visible");
   }
-
-  private moveTip(e: MouseEvent) {
-    const tip = this.tip, pad = 14, win = activeWindow;
-    const w = tip.offsetWidth, h = tip.offsetHeight;
-    let x = e.clientX + pad, y = e.clientY + pad;
-    if (x + w > win.innerWidth - 8) x = e.clientX - w - pad;
-    if (y + h > win.innerHeight - 8) y = Math.max(8, e.clientY - h - pad);
-    tip.setCssStyles({ left: `${x}px`, top: `${y}px` });
-  }
 }
 
 /** The ```jobvault-flow``` code block. */
@@ -196,7 +210,7 @@ export class FlowBlock extends MarkdownRenderChild {
 
 /** The application flow in its own tab. */
 export class FlowItemView extends ItemView {
-  private renderer: FlowRenderer | null = null;
+  private renderer: Renderer | null = null;
 
   constructor(leaf: WorkspaceLeaf, private plugin: JobVaultPlugin) {
     super(leaf);
@@ -217,9 +231,33 @@ export class FlowItemView extends ItemView {
     this.addAction("plus", "New application", () => void this.plugin.newApplication());
     this.contentEl.empty();
     this.contentEl.addClass("jobvault-view");
-    const attention = this.contentEl.createDiv();
-    this.renderer = new FlowRenderer(this.contentEl.createDiv({ cls: "jobvault-view-chart" }), this.plugin, true, attention);
-    this.renderer.mount();
+    const bar = this.contentEl.createDiv({ cls: "jobvault-view-bar" });
+    const tabs = bar.createDiv({ cls: "jobvault-view-switch" });
+    const attention = bar.createDiv();
+    const body = this.contentEl.createDiv({ cls: "jobvault-view-body" });
+    const buttons = (["flow", "timeline"] as const).map((view) => {
+      const el = tabs.createEl("button", { text: view === "flow" ? "Flow" : "Timeline" });
+      el.addEventListener("click", () => {
+        if (el.hasClass("is-active")) return;
+        this.plugin.settings.view = view;
+        void this.plugin.saveSettings();
+        show(view);
+      });
+      return { view, el };
+    });
+    const show = (view: "flow" | "timeline") => {
+      this.renderer?.unmount();
+      body.empty();
+      attention.empty();
+      for (const b of buttons) {
+        b.el.toggleClass("is-active", b.view === view);
+        b.el.setAttribute("aria-pressed", String(b.view === view));
+      }
+      const chart = body.createDiv({ cls: view === "flow" ? "jobvault-view-chart" : "" });
+      this.renderer = view === "flow" ? new FlowRenderer(chart, this.plugin, true, attention) : new TimelineRenderer(chart, this.plugin, attention);
+      this.renderer.mount();
+    };
+    show(this.plugin.settings.view === "timeline" ? "timeline" : "flow");
   }
 
   async onClose() {

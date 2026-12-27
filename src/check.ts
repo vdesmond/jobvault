@@ -1,7 +1,7 @@
 // Finds notes the flow cannot read as intended, which it would otherwise skip or misplace silently.
 import { isDate } from "./dates";
 import { folderRegex, has, hasApplied, stageDates, stageIndex, statusOf, type Job } from "./model";
-import { allStatuses, type JobVaultSettings } from "./settings";
+import { allStatuses, FIELDS, type JobVaultSettings } from "./settings";
 
 export interface Problem {
   folder: string;
@@ -35,6 +35,10 @@ export function checkJob(job: Job, text: string, s: JobVaultSettings): string[] 
   }
   for (const x of s.stages)
     for (const d of stageDates(job.fm, x)) if (!isDate(d)) issues.push(`"${d}" is not a date (${x.label})`);
+
+  // Quoted in the YAML, a rating is text and does not sort with the others.
+  const rating = job.fm[FIELDS.rating];
+  if (has(rating) && typeof rating !== "number") issues.push(`Rating "${String(rating)}" is text, should be a number without quotes`);
 
   issues.push(...checkLog(text, s.logHeading));
   return issues;

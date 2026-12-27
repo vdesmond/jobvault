@@ -14,7 +14,7 @@ Then just say what happened:
 - *"New application: Northwind Signal, firmware intern, New York. Here is the listing: …"*
 - *"Northwind rejected me, here is the email."*
 
-When a note does not fit the format (an unknown status, a missing date, a log line without a date), the flow tab shows a **needs attention** button that lists what to fix.
+When a note does not fit the format (an unknown status, a missing date, a rating stored as text, a log line without a date), the flow tab shows a **needs attention** button that lists what to fix.
 
 Run the command again after changing the settings. It only replaces its own part of the file, so you can add your own rules around it. Everything also works by hand, with the [commands](#commands) below.
 
@@ -38,6 +38,20 @@ To put the diagram inside a note as well, add an empty code block:
 ```jobvault-flow
 ```
 ````
+
+## Timeline
+
+The switch at the top of the tab goes from **Flow** to **Timeline**: one row per application, from the day you applied to the outcome or today.
+
+![Application timeline](docs/timeline.png)
+
+- Each **marker** is something that happened: applied, a round, an offer, the outcome. The band takes the colour of the furthest stage reached.
+- An **outlined** marker has not happened yet: a planned interview, or a stage whose date is not recorded.
+- **Stale** applications fade out after their last activity instead of ending in a marker.
+- **Closed** applications are folded away under the active ones; click the heading to show them.
+- Hover and click work as in the flow.
+
+Outcomes have no date of their own: the timeline takes it from the log line that explains the outcome.
 
 ## Organization
 

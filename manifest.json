@@ -1,7 +1,7 @@
 {
   "id": "jobvault",
   "name": "JobVault",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "minAppVersion": "1.4.0",
   "description": "Track job applications kept as folders of notes: a live Sankey of how they flow, and commands for status changes, interviews and new applications.",
   "author": "vdesmond",

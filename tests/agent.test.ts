@@ -63,6 +63,13 @@ describe("attention", () => {
     expect(check(fm, `${LOG}\n## Notes\n\n- a bullet\n`)).toEqual(['"Notes" comes after the log, which must be the last section']);
   });
 
+  it("reports ratings stored as text", () => {
+    const fm = { status: "applied", applied: "2026-11-01" };
+    expect(check({ ...fm, rating: "4" })).toEqual(['Rating "4" is text, should be a number without quotes']);
+    expect(check({ ...fm, rating: 4 })).toEqual([]);
+    expect(check({ ...fm, rating: null })).toEqual([]);
+  });
+
   it("expects a note only in folders named like an application", () => {
     expect(looksLikeApplication("Acme - Intern (New York)", S)).toBe(true);
     expect(looksLikeApplication("archive", S)).toBe(false);

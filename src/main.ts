@@ -3,7 +3,7 @@ import { agentInstructions, withInstructions } from "./agent";
 import { checkJob, looksLikeApplication, type Problem } from "./check";
 import { daysSince, longDateTime, parseDate, shortDate, today } from "./dates";
 import { appendLog, fillTemplate, fmGet, fmHas, setKey } from "./edits";
-import { FlowBlock, FlowItemView, VIEW_TYPE, fill, type FlowRenderer } from "./flow-view";
+import { FlowBlock, FlowItemView, VIEW_TYPE, fill, type Renderer } from "./flow-view";
 import { endStep, folderName, hasApplied, hint, lastActivity, makeJob, stageDates, stageIndex, statusOf, type Job } from "./model";
 import { AttentionModal, FormModal, JobSuggest, StaleModal, textField, type StaleItem } from "./modals";
 import { allStatuses, FIELDS, withDefaults, type JobVaultSettings } from "./settings";
@@ -12,7 +12,7 @@ import { JobVaultSettingTab } from "./settings-tab";
 
 export default class JobVaultPlugin extends Plugin {
   settings!: JobVaultSettings;
-  views = new Set<FlowRenderer>();
+  views = new Set<Renderer>();
   private statusEl!: HTMLElement;
   private statusFolder: string | null = null;
 
@@ -87,6 +87,13 @@ export default class JobVaultPlugin extends Plugin {
 
   async loadSettings() {
     this.settings = withDefaults(await this.loadData());
+  }
+
+  /** The settings file changed outside this window: a sync, an agent, an edit by hand. */
+  async onExternalSettingsChange() {
+    await this.loadSettings();
+    this.refreshViews();
+    void this.updateStatusBar();
   }
 
   async saveSettings() {

@@ -41,6 +41,7 @@ The job listing.
 \`\`\`
 
 - Use exactly one of these statuses, spelled as here: ${[...s.beforeStatuses, ...s.stages.map((x) => x.status), ...s.outcomes].map(code).join(", ")}.
+- ${code(FIELDS.rating)}, if used, is a plain number without quotes: ${code(`${FIELDS.rating}: 4`)}.
 - Leave other properties and the text of the note as they are.
 
 ## Stages

@@ -10,6 +10,7 @@ export const FIELDS = {
   url: "url",
   meeting: "meeting",
   prep: "prep",
+  rating: "rating",
 } as const;
 
 /** One step of the pipeline: a column of the flow. */
@@ -52,6 +53,10 @@ export interface JobVaultSettings {
   copyFiles: string[];
   /** "Stale applications" lists those still at the first stage with no log activity for this many days. */
   staleDays: number;
+  /** What the flow tab shows; remembers the last choice. */
+  view: "flow" | "timeline";
+  /** The timeline lists the closed applications too; remembers the last choice. */
+  showClosed: boolean;
 }
 
 export const DEFAULT_SETTINGS: JobVaultSettings = {
@@ -72,6 +77,8 @@ export const DEFAULT_SETTINGS: JobVaultSettings = {
   prepNoteName: "interview-prep.md",
   copyFiles: ["resume/resume.tex", "cover-letter/cover-letter.tex"],
   staleDays: 30,
+  view: "flow",
+  showClosed: false,
 };
 
 /** Settings of 0.1.0: files to copy, all from one subfolder. */
