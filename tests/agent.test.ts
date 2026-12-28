@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentInstructions, withInstructions } from "../src/core/agent";
+import { agentInstructions, instructionsOutdated, withInstructions } from "../src/core/agent";
 import { checkJob, looksLikeApplication } from "../src/core/check";
 import { makeJob, type Frontmatter } from "../src/core/model";
 import { DEFAULT_SETTINGS as S, withDefaults } from "../src/core/settings";
@@ -35,6 +35,21 @@ describe("agent instructions", () => {
   });
 });
 
+describe("outdated instructions", () => {
+  const file = withInstructions("My rules\n", agentInstructions(S));
+
+  it("notice changed settings, but not the text around the block or line endings", () => {
+    expect(instructionsOutdated(file, S)).toBe(false);
+    expect(instructionsOutdated(`${file}\nMore rules\n`, S)).toBe(false);
+    expect(instructionsOutdated(file.replace(/\n/g, "\r\n"), S)).toBe(false);
+    expect(instructionsOutdated(file, withDefaults({ outcomes: ["no"] }))).toBe(true);
+  });
+
+  it("ignore a file without a generated block", () => {
+    expect(instructionsOutdated("My rules\n", S)).toBe(false);
+  });
+});
+
 describe("attention", () => {
   it("accepts well-formed notes", () => {
     for (const d of demoNotes) expect(checkJob(makeJob(d.folder, "p", d.fm, d.text, S), d.text, S)).toEqual([]);
@@ -60,7 +75,7 @@ describe("attention", () => {
     const fm = { status: "applied", applied: "2026-11-01" };
     expect(check(fm, "text")).toEqual(['No "Log" section']);
     expect(check(fm, "## Log\n\n- applied\n- 12/11 called\n")).toEqual(['Log line without a date: "applied" (+1 more)']);
-    expect(check(fm, `${LOG}\n## Notes\n\n- a bullet\n`)).toEqual(['"Notes" comes after the log, which must be the last section']);
+    expect(check(fm, `${LOG}\n## Notes\n\n- a bullet\n`)).toEqual([]);
   });
 
   it("reports ratings stored as text", () => {

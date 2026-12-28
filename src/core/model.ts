@@ -1,19 +1,15 @@
-import { daysSince, isoMinute, shortDate } from "./dates";
-import { FIELDS, type JobVaultSettings, type Stage } from "./settings";
+import { daysSince, isoDate, isoMinute, shortDate } from "./dates";
+import { parseLogs, type LogEntry } from "./log";
+import { type JobVaultSettings, type Stage } from "./settings";
 
 export type Frontmatter = Record<string, unknown>;
 
-export interface LogEntry {
-  date: string;
-  text: string;
-}
-
 export interface Job {
-  /** Folder name of the application. */
   folder: string;
-  /** Vault path of its tracking note. */
   path: string;
   fm: Frontmatter;
+  /** "" when the note has none. */
+  status: string;
   company: string;
   role: string;
   logs: LogEntry[];
@@ -57,18 +53,6 @@ export const has = (v: unknown) => str(v) !== "";
 const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 export const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-export function parseLogs(text: string, heading: string): LogEntry[] {
-  const m = new RegExp(`^#+ ${escapeRe(heading)}[ \\t]*$`, "m").exec(text);
-  if (!m) return [];
-  return text
-    .slice(m.index)
-    .split("\n")
-    .map((l) => l.match(/^\s*[-*] (\d{4}-\d{2}-\d{2}):? (.*)$/))
-    .filter((x): x is RegExpMatchArray => !!x)
-    .map((x) => ({ date: x[1], text: x[2].trim() }));
-}
-
-/** Regex for a folder-name pattern like "{company} - {role} ({location})". */
 export function folderRegex(pattern: string): RegExp {
   const names: string[] = [];
   const src = pattern
@@ -83,40 +67,86 @@ export function folderRegex(pattern: string): RegExp {
   return new RegExp(`^${src}$`);
 }
 
-export function folderName(pattern: string, v: { company: string; role: string; location: string }): string {
-  return pattern
-    .replace("{company}", v.company.trim())
-    .replace("{role}", v.role.trim())
-    .replace("{location}", v.location.trim())
-    .replace(/\s*\(\s*\)/, "")
-    .trim();
+export type NameParts = Record<"company" | "role" | "location", string>;
+
+/** The pattern without a placeholder that has no value, and without the brackets or separator that came with it. */
+function without(pattern: string, key: string): string {
+  const p = `\\{${key}\\}`;
+  for (const re of [`\\s*\\(\\s*${p}\\s*\\)`, `\\s*[-–—,_]\\s*${p}`, `${p}\\s*[-–—,_]\\s*`, p]) {
+    const out = pattern.replace(new RegExp(re), "");
+    if (out !== pattern) return out.trim();
+  }
+  return pattern;
+}
+
+export function fillPattern(pattern: string, v: NameParts): string {
+  const keys = ["company", "role", "location"] as const;
+  const used = keys.reduce((p, k) => (v[k].trim() ? p : without(p, k)), pattern);
+  return used.replace(/\{(company|role|location)\}/g, (_, k: keyof NameParts) => v[k].trim()).trim();
+}
+
+/** Company, role and location from a folder name; the location can be left out of it. */
+export function folderParts(pattern: string, folder: string): NameParts {
+  const g = (folderRegex(pattern).exec(folder) ?? folderRegex(without(pattern, "location")).exec(folder))?.groups;
+  return { company: "", role: "", location: "", ...g };
+}
+
+/** File name of an application's note. It depends only on the folder name, so it can always be found again. */
+export function noteFileName(folder: string, noteName: string, folderPattern: string): string {
+  const name = fillPattern(noteName.replace(/\.md$/i, ""), folderParts(folderPattern, folder));
+  return `${name || folder}.md`;
 }
 
 export function makeJob(folder: string, path: string, fm: Frontmatter | undefined, text: string, s: JobVaultSettings): Job {
   const front = fm ?? {};
-  const g = folderRegex(s.folderPattern).exec(folder)?.groups ?? {};
+  const parts = folderParts(s.folderPattern, folder);
   return {
     folder,
     path,
     fm: front,
-    company: str(front[FIELDS.company]) || g.company || folder,
-    role: g.role || str(front[FIELDS.role]),
+    status: str(front[s.properties.status]),
+    company: str(front[s.properties.company]) || parts.company || folder,
+    role: parts.role || str(front[s.properties.role]),
     logs: parseLogs(text, s.logHeading),
   };
 }
 
-/** The dates recorded for a stage: one per round, or the single date. Empty if there is no record of it. */
-export function stageDates(fm: Frontmatter, stage: Stage): string[] {
-  if (!stage.rounds) return has(fm[stage.property]) ? [str(fm[stage.property])] : [];
-  const re = new RegExp(`^${escapeRe(stage.property)}(\\d+)$`);
-  return Object.keys(fm)
-    .map((k) => ({ k, m: k.match(re) }))
-    .filter((x) => x.m && has(fm[x.k]))
-    .sort((a, b) => +a.m![1] - +b.m![1])
-    .map((x) => str(fm[x.k]));
+export interface Round {
+  key: string;
+  date: string;
 }
 
-export const statusOf = (job: Job): string => str(job.fm[FIELDS.status]);
+function roundsOf(fm: Frontmatter, stage: Stage): Round[] {
+  const re = new RegExp(`^${escapeRe(stage.property)}(\\d+)$`);
+  return Object.keys(fm)
+    .map((key) => ({ key, n: Number(key.match(re)?.[1] ?? NaN) }))
+    .filter((x) => !Number.isNaN(x.n) && has(fm[x.key]))
+    .sort((a, b) => a.n - b.n)
+    .map(({ key }) => ({ key, date: str(fm[key]) }));
+}
+
+/** Property with the meeting link of a round: `interview_1_meeting`. */
+export const meetingKey = (roundKey: string, s: JobVaultSettings) => `${roundKey}_${s.properties.meeting}`;
+
+/** Someone can still be joining this long after the start. */
+const JOIN_LATE_MS = 30 * 60_000;
+
+/** Meeting link of the next round, or "" if there is no next round or it has no link. */
+export function nextMeeting(fm: Frontmatter, s: JobVaultSettings, now = new Date()): string {
+  const from = isoMinute(new Date(now.getTime() - JOIN_LATE_MS));
+  const next = s.stages
+    .filter((x) => x.rounds)
+    .flatMap((x) => roundsOf(fm, x))
+    .filter((r) => (r.date.length > 10 ? r.date.slice(0, 16) >= from : r.date >= isoDate(now)))
+    .sort((a, b) => a.date.localeCompare(b.date))[0];
+  const link = next ? str(fm[meetingKey(next.key, s)]) : "";
+  return /^https?:\/\//i.test(link) ? link : "";
+}
+
+export function stageDates(fm: Frontmatter, stage: Stage): string[] {
+  if (!stage.rounds) return has(fm[stage.property]) ? [str(fm[stage.property])] : [];
+  return roundsOf(fm, stage).map((r) => r.date);
+}
 
 /** Index of the stage a status stands for, or -1 (not applied yet, or an outcome). */
 export const stageIndex = (status: string, s: JobVaultSettings) => s.stages.findIndex((x) => x.status === status);
@@ -139,7 +169,7 @@ export function endStep(status: string, s: JobVaultSettings): Step {
  * in the configured order, then where it is now. Stages without evidence are skipped.
  */
 export function pathOf(job: Job, s: JobVaultSettings): Step[] {
-  const end = endStep(statusOf(job) || s.stages[0].status, s);
+  const end = endStep(job.status || s.stages[0].status, s);
   const path: Step[] = [];
   s.stages.forEach((x, stage) => {
     const n = stageDates(job.fm, x).length || (end.stage === stage ? 1 : 0);
@@ -209,12 +239,11 @@ const REASON: Record<string, RegExp> = {
 
 /** The latest log line that explains where an application ended up, else the latest line. */
 export function reason(job: Job): LogEntry | undefined {
-  const status = statusOf(job);
+  const status = job.status;
   const re = REASON[status] ?? new RegExp(escapeRe(status), "i");
   return [...job.logs].reverse().find((l) => re.test(l.text)) ?? job.logs[job.logs.length - 1];
 }
 
-/** Short right-aligned hint for an application listed under a node. */
 export function hint(job: Job, at: Step, s: JobVaultSettings, now = new Date()): string {
   if (at.kind === "outcome") return shortDate(reason(job)?.date ?? lastActivity(job, s));
   const stage = s.stages[at.stage!];

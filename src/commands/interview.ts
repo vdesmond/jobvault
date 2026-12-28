@@ -1,10 +1,11 @@
 import { Notice, Setting, normalizePath } from "obsidian";
 import { longDateTime, parseDate, shortDate, today } from "../core/dates";
-import { addRound, appendLog, fmGet, setKey } from "../core/edits";
-import { stageIndex, type Job } from "../core/model";
-import { FIELDS } from "../core/settings";
+import { addRound, fmGet, setKey } from "../core/edits";
+import { meetingKey, stageIndex, type Job } from "../core/model";
 import type JobVaultPlugin from "../main";
 import { FormModal, textField } from "../ui/modals";
+
+const withScheme = (link: string) => (!link || /^[a-z][a-z0-9+.-]*:/i.test(link) ? link : `https://${link}`);
 
 export function openInterviewForm({ app, settings: s, store }: JobVaultPlugin, job: Job) {
   const withRounds = s.stages.map((x, i) => ({ x, i })).filter(({ x }) => x.rounds);
@@ -25,7 +26,7 @@ export function openInterviewForm({ app, settings: s, store }: JobVaultPlugin, j
       });
     textField(el, "Date", date, (v) => (date = v), { type: "date" });
     textField(el, "Time", time, (v) => (time = v), { type: "time" });
-    textField(el, "Meeting link", "", (v) => (meeting = v.trim()), { placeholder: "Optional" });
+    textField(el, "Meeting link", "", (v) => (meeting = withScheme(v.trim())), { placeholder: "Optional" });
     textField(el, "Log note", "", (v) => (note = v), { placeholder: "Optional, e.g. who or format" });
     if (!prepExists)
       new Setting(el).setName(`Create ${s.prepNoteName}`).addToggle((t) => t.setValue(makePrep).onChange((v) => (makePrep = v)));
@@ -34,16 +35,17 @@ export function openInterviewForm({ app, settings: s, store }: JobVaultPlugin, j
     if (!when || !/^\d{2}:\d{2}$/.test(time)) throw new Error("date and time are required");
     const { status } = s.stages[stage];
     let round = 1;
-    await app.vault.process(store.fileOf(job), (t) => {
+    await store.update(job, today(), (t) => {
       const added = addRound(t, stage, `${date}T${time}:00`, s);
       round = added.round;
       t = added.text;
-      if (meeting) t = setKey(t, FIELDS.meeting, meeting, [added.key]);
+      const link = meetingKey(added.key, s);
+      if (meeting) t = setKey(t, link, meeting, [added.key]);
       // Never move an application back from a later stage.
-      if (stageIndex(fmGet(t, FIELDS.status), s) <= stage) t = setKey(t, FIELDS.status, status);
-      if (makePrep || prepExists) t = setKey(t, FIELDS.prep, true, [FIELDS.meeting]);
+      if (stageIndex(fmGet(t, s.properties.status), s) <= stage) t = setKey(t, s.properties.status, status);
+      if (makePrep || prepExists) t = setKey(t, s.properties.prep, true, [link, added.key]);
       const extra = note.trim() ? `, ${note.trim()}` : "";
-      return appendLog(t, s.logHeading, today(), `${status} round ${round} booked: ${longDateTime(when)}${extra}`);
+      return { text: t, log: `${status} round ${round} booked: ${longDateTime(when)}${extra}` };
     });
     if (makePrep && !prepExists)
       await app.vault.create(prepPath,

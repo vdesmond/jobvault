@@ -1,11 +1,11 @@
-import { Notice, normalizePath } from "obsidian";
+import { Notice } from "obsidian";
 import { agentInstructions, withInstructions } from "../core/agent";
 import type JobVaultPlugin from "../main";
 import { showError } from "../ui/modals";
 
 export async function writeAgentInstructions({ app, settings, store }: JobVaultPlugin) {
   try {
-    const path = normalizePath(`${store.root}/AGENTS.md`);
+    const path = store.instructionsPath;
     const text = agentInstructions(settings);
     const file = app.vault.getFileByPath(path);
     if (file) await app.vault.process(file, (t) => withInstructions(t, text));

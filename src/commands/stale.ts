@@ -1,5 +1,5 @@
 import { daysSince, shortDate, today } from "../core/dates";
-import { lastActivity, statusOf } from "../core/model";
+import { lastActivity } from "../core/model";
 import type JobVaultPlugin from "../main";
 import { StaleModal } from "../ui/modals";
 import { updateStatus } from "./status";
@@ -7,7 +7,7 @@ import { updateStatus } from "./status";
 export async function openStaleList(plugin: JobVaultPlugin) {
   const { app, settings: s, store } = plugin;
   const items = (await store.load()).jobs
-    .filter((j) => statusOf(j) === s.stages[0].status)
+    .filter((j) => j.status === s.stages[0].status)
     .map((job) => {
       const last = lastActivity(job, s);
       return { job, last, lastLabel: shortDate(last), days: daysSince(last) };

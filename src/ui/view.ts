@@ -9,7 +9,6 @@ import { TimelineRenderer } from "./timeline";
 
 export const VIEW_TYPE = "jobvault-flow";
 
-/** The tab with the flow and the timeline. */
 export class ApplicationView extends ItemView {
   private renderer: Renderer | null = null;
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { addRound, appendLog, defaultTemplate, fillTemplate, fmHas, setKey, yamlValue } from "../src/core/edits";
-import { DEFAULT_SETTINGS as S } from "../src/core/settings";
+import { addRound, defaultTemplate, fieldKeyRename, fillTemplate, fmHas, keepLineEndings, newNote, renameKeys, renameStatus, setKey, stageKeyRename, yamlValue } from "../src/core/edits";
+import { appendLog } from "../src/core/log";
+import { DEFAULT_SETTINGS as S, withDefaults } from "../src/core/settings";
 
 const NOTE = `---
 company: Acme
@@ -88,6 +89,78 @@ describe("appendLog", () => {
   it("keeps the line on one line", () => {
     expect(appendLog(NOTE, "Log", "2026-12-23", "two\nlines")).toMatch(/- 2026-12-23 two lines\n$/);
   });
+});
+
+describe("appendLog with sections after the log", () => {
+  it("adds the line inside the log", () => {
+    expect(appendLog("## Log\n\n- 2026-11-10 applied\n\n## Notes\n\nText\n", "Log", "2026-12-01", "x"))
+      .toBe("## Log\n\n- 2026-11-10 applied\n- 2026-12-01 x\n\n## Notes\n\nText\n");
+  });
+
+  it("starts an empty log", () => {
+    expect(appendLog("## Log\n## Notes\n", "Log", "2026-12-01", "x")).toBe("## Log\n\n- 2026-12-01 x\n\n## Notes\n");
+    expect(appendLog("## Log\n", "Log", "2026-12-01", "x")).toBe("## Log\n\n- 2026-12-01 x\n");
+  });
+
+  it("keeps subsections and code blocks in the log", () => {
+    const log = "## Log\n\n### 2026\n\n```\n# not a heading\n```\n";
+    expect(appendLog(`${log}\n# Next\n`, "Log", "2026-12-01", "x")).toBe(`${log}- 2026-12-01 x\n\n# Next\n`);
+  });
+});
+
+it("keeps Windows line endings", () => {
+  const crlf = NOTE.replace(/\n/g, "\r\n");
+  const edit = (t: string) => appendLog(setKey(t, "status", "oa"), "Log", "2026-12-01", "x");
+  expect(keepLineEndings(crlf, edit)).toBe(edit(NOTE).replace(/\n/g, "\r\n"));
+});
+
+describe("newNote", () => {
+  it("adds what a template lacks", () => {
+    expect(newNote("# Listing\n", "2026-12-01", S)).toMatch(/^---\ncompany:\n[^]*status: saved\n[^]*---\n\n# Listing\n\n## Log\n\n- 2026-12-01 saved listing\n$/);
+    expect(newNote("---\r\ntags: job\r\n---\r\n{{date}}\r\n\r\n## Log\r\n", "2026-12-01", S)).toBe("---\ntags: job\nstatus: saved\n---\n2026-12-01\n\n## Log\n");
+  });
+
+  it("keeps a template's own status", () => {
+    const t = "---\nstatus: applied\n---\n\n## Log\n";
+    expect(newNote(t, "2026-12-01", S)).toBe(t);
+  });
+});
+
+describe("renames", () => {
+  const fm = (...lines: string[]) => `---\n${lines.join("\n")}\n---\n\ncompany: in the text\n`;
+
+  it("rename a stage's rounds with their links, and nothing else", () => {
+    const t = fm("interview_1: 2026-12-07", 'interview_1_meeting: "https://a"', "interview_notes: x");
+    expect(renameKeys(t, stageKeyRename("interview_", "call_", true, S))).toBe(fm("call_1: 2026-12-07", 'call_1_meeting: "https://a"', "interview_notes: x"));
+  });
+
+  it("rename a property, for the meeting link in every round", () => {
+    expect(renameKeys(fm("company: Acme"), fieldKeyRename("company", "company", "employer", S))).toBe(fm("employer: Acme"));
+    expect(renameKeys(fm("meeting: a", "interview_1_meeting: b"), fieldKeyRename("meeting", "meeting", "link", S))).toBe(fm("link: a", "interview_1_link: b"));
+  });
+
+  it("never overwrite a value", () => {
+    const rename = fieldKeyRename("url", "url", "link", S);
+    const both = fm("url: a", "link: b");
+    expect(renameKeys(both, rename)).toBe(both);
+    expect(renameKeys(fm("url: a", "link:"), rename)).toBe(fm("link: a"));
+    const list = fm("url: a", "link:", "  - b");
+    expect(renameKeys(list, rename)).toBe(list);
+  });
+
+  it("rename a status only where it is set", () => {
+    expect(renameStatus(NOTE, "applied", "sent", S)).toBe(NOTE.replace("status: applied", "status: sent"));
+    expect(renameStatus(NOTE, "oa", "test", S)).toBe(NOTE);
+  });
+});
+
+it("puts a round after the link of the one before", () => {
+  const t = "---\ninterview_1: 2026-12-07\ninterview_1_meeting: a\nprep: true\n---\n";
+  expect(addRound(t, 2, "2026-12-16", S)).toMatchObject({ round: 2, text: t.replace("prep:", "interview_2: 2026-12-16\nprep:") });
+});
+
+it("uses the configured property names", () => {
+  expect(defaultTemplate(withDefaults({ properties: { ...S.properties, company: "employer", status: "state" } }))).toContain("employer:\nrole:\nlocation:\ncountry:\nstate: saved\n");
 });
 
 it("fills {{date}} in templates", () => {

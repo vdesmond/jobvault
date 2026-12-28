@@ -1,14 +1,24 @@
 import { normalizePath, type TFile } from "obsidian";
+import { instructionsOutdated } from "./core/agent";
 import { checkJob, looksLikeApplication, type Problem } from "./core/check";
-import { lastActivity, makeJob, type Job } from "./core/model";
+import { appendLog } from "./core/log";
+import { keepLineEndings } from "./core/edits";
+import { lastActivity, makeJob, noteFileName, type Frontmatter, type Job } from "./core/model";
+import type { JobVaultSettings } from "./core/settings";
 import type JobVaultPlugin from "./main";
 
-/** Reads the applications from the vault. */
+/** The settings that decide what the note of an application is called. */
+type NoteNames = Pick<JobVaultSettings, "noteName" | "folderPattern">;
+
 export class ApplicationStore {
   constructor(private plugin: JobVaultPlugin) {}
 
   get root() {
     return normalizePath(this.plugin.settings.jobsFolder);
+  }
+
+  get instructionsPath() {
+    return `${this.root}/AGENTS.md`;
   }
 
   contains(path: string) {
@@ -22,21 +32,49 @@ export class ApplicationStore {
     return this.noteIn(folder) ? folder : null;
   }
 
+  isNote(path: string) {
+    const folder = this.folderOf(path);
+    return !!folder && this.noteIn(folder)?.path === path;
+  }
+
+  folders(): string[] {
+    const { vault } = this.plugin.app;
+    return (vault.getFolderByPath(this.root)?.children ?? []).filter((x) => vault.getFolderByPath(x.path)).map((x) => x.name);
+  }
+
+  notes(): TFile[] {
+    return this.folders().map((f) => this.noteIn(f)).filter((f): f is TFile => !!f);
+  }
+
+  template(): TFile | null {
+    const { app, settings } = this.plugin;
+    if (!settings.templatePath) return null;
+    const path = normalizePath(settings.templatePath);
+    return app.vault.getFileByPath(path) ?? app.vault.getFileByPath(`${path}.md`);
+  }
+
+  /** The properties of an application, as far as Obsidian has indexed them. */
+  frontmatterOf(folder: string): Frontmatter {
+    const file = this.noteIn(folder);
+    return (file && this.plugin.app.metadataCache.getFileCache(file)?.frontmatter) ?? {};
+  }
+
   async get(folder: string): Promise<Job | null> {
     const file = this.noteIn(folder);
     return file ? (await this.read(folder, file)).job : null;
   }
 
-  /** All applications, and what is wrong with their notes. */
   async load(): Promise<{ jobs: Job[]; problems: Problem[] }> {
     const { app, settings } = this.plugin;
     const jobs: Job[] = [];
     const problems: Problem[] = [];
-    for (const { name, path } of app.vault.getFolderByPath(this.root)?.children ?? []) {
-      if (!app.vault.getFolderByPath(path)) continue;
+    const instructions = app.vault.getFileByPath(this.instructionsPath);
+    if (instructions && instructionsOutdated(await app.vault.cachedRead(instructions), settings))
+      problems.push({ folder: "Agent instructions", path: instructions.path, issues: ["AGENTS.md does not match the current settings"], instructions: true });
+    for (const name of this.folders()) {
       const file = this.noteIn(name);
       if (!file) {
-        if (looksLikeApplication(name, settings)) problems.push({ folder: name, path: null, issues: [`No ${settings.noteName} in the folder`] });
+        if (looksLikeApplication(name, settings)) problems.push({ folder: name, path: null, issues: [`No ${this.noteName(name)} in the folder`] });
         continue;
       }
       const { job, text, indexed } = await this.read(name, file);
@@ -47,7 +85,6 @@ export class ApplicationStore {
     return { jobs, problems };
   }
 
-  /** All applications, the most recently active first. */
   async recent(): Promise<Job[]> {
     const { settings } = this.plugin;
     const { jobs } = await this.load();
@@ -60,6 +97,16 @@ export class ApplicationStore {
     return file;
   }
 
+  /** Edit an application's note, then add a line to its log. */
+  async update(job: Job, date: string, edit: (text: string) => { text: string; log: string }) {
+    const { app, settings } = this.plugin;
+    await app.vault.process(this.fileOf(job), (t) =>
+      keepLineEndings(t, (x) => {
+        const { text, log } = edit(x);
+        return appendLog(text, settings.logHeading, date, log);
+      }));
+  }
+
   async ensureFolder(path: string) {
     const { vault } = this.plugin.app;
     const parts = path.split("/");
@@ -69,8 +116,13 @@ export class ApplicationStore {
     }
   }
 
-  private noteIn(folder: string): TFile | null {
-    return this.plugin.app.vault.getFileByPath(normalizePath(`${this.root}/${folder}/${this.plugin.settings.noteName}`));
+  noteName(folder: string, names: Partial<NoteNames> = {}) {
+    const { noteName, folderPattern } = { ...this.plugin.settings, ...names };
+    return noteFileName(folder, noteName, folderPattern);
+  }
+
+  noteIn(folder: string, names?: Partial<NoteNames>): TFile | null {
+    return this.plugin.app.vault.getFileByPath(normalizePath(`${this.root}/${folder}/${this.noteName(folder, names)}`));
   }
 
   private async read(folder: string, file: TFile) {

@@ -1,5 +1,5 @@
 import { daysSince, isDate, isoDate, isoMinute, parseDate, shortDate } from "./dates";
-import { endStep, escapeRe, hasApplied, reason, stageDates, statusOf, type Job } from "./model";
+import { endStep, escapeRe, hasApplied, reason, stageDates, type Job } from "./model";
 import type { JobVaultSettings } from "./settings";
 
 const DAY = 86_400_000;
@@ -8,7 +8,6 @@ const MIN_GAP = 7;
 
 export interface TimelineEvent {
   date: string;
-  /** Index in the configured stages. */
   stage: number;
   /** Round number, or 0 for a stage without rounds. */
   round: number;
@@ -27,7 +26,6 @@ export interface TimelineRow {
   faded: boolean;
   /** Last recorded activity, not counting the line that closed it. */
   last: string;
-  /** Short text after an open application. */
   hint: string;
 }
 
@@ -52,7 +50,7 @@ function makeRow(job: Job, s: JobVaultSettings, now: Date): TimelineRow | null {
     day(a.date).localeCompare(day(b.date)) || a.stage - b.stage || a.date.localeCompare(b.date);
   events.sort(byDate);
 
-  const status = statusOf(job) || s.stages[0].status;
+  const status = job.status || s.stages[0].status;
   const at = endStep(status, s);
   const logs = job.logs.filter((l) => isDate(l.date) && l.date <= today);
   if (at.kind === "open" && !events.some((e) => e.stage === at.stage)) {
@@ -87,7 +85,7 @@ export const isFuture = (e: TimelineEvent, now: Date) =>
 
 export function buildTimeline(jobs: Job[], s: JobVaultSettings, now = new Date()): Timeline {
   const rows = jobs.filter((j) => hasApplied(j, s)).map((j) => makeRow(j, s, now)).filter((r): r is TimelineRow => !!r);
-  const at = (r: TimelineRow) => endStep(statusOf(r.job) || s.stages[0].status, s).stage ?? -1;
+  const at = (r: TimelineRow) => endStep(r.job.status || s.stages[0].status, s).stage ?? -1;
   const closedOn = (r: TimelineRow) => (r.faded ? r.last : r.end!);
   return {
     active: rows.filter((r) => r.end === null).sort((a, b) => at(b) - at(a) || a.events[0].date.localeCompare(b.events[0].date)),
@@ -97,7 +95,6 @@ export function buildTimeline(jobs: Job[], s: JobVaultSettings, now = new Date()
 
 const time = (date: string) => parseDate(date)!.getTime();
 
-/** First and last moment to show for these rows, with a little room around them. */
 export function timeRange(rows: TimelineRow[], now: Date): [number, number] {
   const all = [now.getTime(), ...rows.flatMap((r) => r.events.map((e) => time(e.date)))];
   return [Math.min(...all) - 3 * DAY, Math.max(...all) + 2 * DAY];
@@ -124,13 +121,10 @@ export interface RowShape {
   bands: Band[];
   /** From today to the last planned event. */
   ahead: { from: number; to: number; stage: number }[];
-  /** The outcome marker, or null. */
   end: number | null;
-  /** Where the row's last shape ends. */
   right: number;
 }
 
-/** Positions of one row, given the x of a moment in time. */
 export function shapeRow(r: TimelineRow, x: (t: number) => number, now: Date, fadeDays: number): RowShape {
   const today = x(now.getTime());
   const past = r.events.filter((e) => !isFuture(e, now));

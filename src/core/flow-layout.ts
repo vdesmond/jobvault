@@ -18,11 +18,9 @@ interface Slot extends Box {
 export interface Layout {
   height: number;
   nodes: Map<FlowNode, Box>;
-  /** SVG path of each link's band. */
   bands: Map<FlowLink, string>;
 }
 
-/** Positions of the nodes, and the band of each link. */
 export function layoutFlow(flow: Flow, W: number, H: number, compare: (a: FlowNode, b: FlowNode) => number): Layout {
   const ncol = Math.max(...flow.nodes.map((n) => n.col)) + 1;
   const slotOf = new Map<FlowNode, Slot>();

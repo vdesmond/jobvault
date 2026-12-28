@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildFlow, folderName, folderRegex, hint, makeJob, parseLogs, pathOf, rankNodes, reason, type Job, type Step } from "../src/core/model";
+import { buildFlow, fillPattern, folderRegex, hint, makeJob, nextMeeting, noteFileName, pathOf, rankNodes, reason, type Job, type Step } from "../src/core/model";
+import { parseLogs } from "../src/core/log";
 import { layoutFlow } from "../src/core/flow-layout";
 import { DEFAULT_SETTINGS as S, withDefaults } from "../src/core/settings";
 import { demoJobs } from "./fixtures";
@@ -109,6 +110,51 @@ describe("notes", () => {
   it("reads company and role from the folder name pattern", () => {
     const m = folderRegex(S.folderPattern).exec("Corvid Space Systems - Ingénieur Radio (5G NTN) (Milan)")!.groups!;
     expect(m).toEqual({ company: "Corvid Space Systems", role: "Ingénieur Radio (5G NTN)", location: "Milan" });
-    expect(folderName(S.folderPattern, { company: " Acme ", role: "Intern", location: "" })).toBe("Acme - Intern");
+    expect(fillPattern(S.folderPattern, { company: " Acme ", role: "Intern", location: "" })).toBe("Acme - Intern");
+  });
+
+  it("ends the log at the next heading of its level", () => {
+    const text = "## Log\n\n- 2026-10-02 applied\n\n### Later\n\n- 2026-10-03 call\n\n## Dates\n\n- 2026-10-04 not the log\n";
+    expect(parseLogs(text, "Log").map((l) => l.text)).toEqual(["applied", "call"]);
+    expect(parseLogs(text.replace(/\n/g, "\r\n"), "Log").map((l) => l.text)).toEqual(["applied", "call"]);
+  });
+
+  it("drops an empty location with its separator", () => {
+    const v = { company: "Acme", role: "Intern", location: "" };
+    expect(fillPattern("{company} - {role} - {location}", v)).toBe("Acme - Intern");
+    expect(fillPattern("{company} - {location} - {role}", v)).toBe("Acme - Intern");
+    expect(fillPattern("{location} - {company}", v)).toBe("Acme");
+  });
+
+  it("names the note after the folder", () => {
+    const name = (folder: string, note: string) => noteFileName(folder, note, S.folderPattern);
+    expect(name("Acme - Intern (Paris)", "application.md")).toBe("application.md");
+    expect(name("Acme - Intern (Paris)", "{company}.md")).toBe("Acme.md");
+    expect(name("Acme - Intern", "{company} {role}")).toBe("Acme Intern.md");
+    expect(name("Something else", "{company}.md")).toBe("Something else.md");
+  });
+
+  it("reads the configured property names", () => {
+    const s = withDefaults({ properties: { ...S.properties, company: "employer", status: "state" } });
+    expect(makeJob("X", "p", { employer: "Acme", state: "oa" }, "", s)).toMatchObject({ company: "Acme", status: "oa" });
+  });
+});
+
+describe("next meeting", () => {
+  const fm = {
+    interview_1: "2026-12-07T11:30:00", interview_1_meeting: "https://one",
+    interview_2: "2026-12-23T11:45:00", interview_2_meeting: "https://two",
+    interview_3: "2027-01-12T15:00:00",
+  };
+  it("is the link of the next round, still there shortly after the start", () => {
+    expect(nextMeeting(fm, S, NOW)).toBe("https://two");
+    expect(nextMeeting(fm, S, new Date(2026, 11, 7, 9, 0))).toBe("https://one");
+  });
+  it("does not offer another round's link", () => {
+    expect(nextMeeting(fm, S, new Date(2026, 11, 24))).toBe("");
+    expect(nextMeeting({ interview_1: "2027-01-01", interview_1_meeting: "javascript:x" }, S, NOW)).toBe("");
+  });
+  it("does not count the link as a round", () => {
+    expect(hint(make({ status: "interview", applied: "2026-11-01", ...fm }), stage("Interview"), S, new Date(2027, 1, 1))).toBe("3 rounds");
   });
 });

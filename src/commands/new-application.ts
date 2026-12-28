@@ -1,8 +1,8 @@
-import { Setting, normalizePath } from "obsidian";
+import { Notice, Setting, normalizePath } from "obsidian";
 import { today } from "../core/dates";
-import { appendLog, defaultTemplate, fillTemplate, setKey } from "../core/edits";
-import { folderName } from "../core/model";
-import { FIELDS } from "../core/settings";
+import { defaultTemplate, newNote, setKey } from "../core/edits";
+import { appendLog } from "../core/log";
+import { fillPattern } from "../core/model";
 import type JobVaultPlugin from "../main";
 import { FormModal, textField } from "../ui/modals";
 
@@ -11,7 +11,7 @@ export async function openNewApplicationForm(plugin: JobVaultPlugin) {
   const jobs = await store.recent();
   const v = { company: "", role: "", location: "", country: "", url: "", from: "" };
   let preview: HTMLElement | null = null;
-  const name = () => folderName(s.folderPattern, v);
+  const name = () => fillPattern(s.folderPattern, v);
   const update = () => preview?.setText(`${store.root}/${name()}/ (choose carefully: the folder name is meant to stay)`);
 
   new FormModal(app, "New application", (el) => {
@@ -36,26 +36,28 @@ export async function openNewApplicationForm(plugin: JobVaultPlugin) {
     if (/[\\/:*?"<>|#^[\]]/.test(name())) throw new Error("the folder name has a character Obsidian cannot use");
     const dir = normalizePath(`${store.root}/${name()}`);
     if (app.vault.getAbstractFileByPath(dir)) throw new Error("that folder already exists");
-    await store.ensureFolder(dir);
 
-    let text = fillTemplate(await readTemplate(plugin), today());
+    let text = newNote(await readTemplate(plugin), today(), s);
     for (const key of ["company", "role", "location", "country", "url"] as const)
-      if (v[key].trim()) text = setKey(text, FIELDS[key], v[key].trim(), [FIELDS.status]);
+      if (v[key].trim()) text = setKey(text, s.properties[key], v[key].trim(), [s.properties.status]);
+    await store.ensureFolder(dir);
     if (v.from) {
       const copied = await copyFiles(plugin, v.from, dir);
       if (copied.length) text = appendLog(text, s.logHeading, today(), `${copied.join(" + ")} copied from ${v.from}, to tailor`);
     }
-    const file = await app.vault.create(`${dir}/${s.noteName}`, text);
+    const file = await app.vault.create(`${dir}/${store.noteName(name())}`, text);
     await app.workspace.getLeaf(false).openFile(file);
   }).open();
 }
 
-async function readTemplate({ app, settings: s }: JobVaultPlugin): Promise<string> {
-  const file = s.templatePath ? app.vault.getFileByPath(normalizePath(s.templatePath)) : null;
-  return file ? app.vault.read(file) : defaultTemplate(s);
+async function readTemplate({ app, settings: s, store }: JobVaultPlugin): Promise<string> {
+  const file = store.template();
+  if (file) return app.vault.read(file);
+  if (s.templatePath) new Notice(`JobVault: no template at ${s.templatePath}, used the built-in one`);
+  return defaultTemplate(s);
 }
 
-/** Copy the configured files from another application; returns those that existed. */
+/** Returns the files that existed. */
 async function copyFiles({ app: { vault }, settings: s, store }: JobVaultPlugin, fromFolder: string, dir: string): Promise<string[]> {
   const copied: string[] = [];
   for (const name of s.copyFiles) {

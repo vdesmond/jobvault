@@ -1,6 +1,7 @@
 import type JobVaultPlugin from "../main";
 import type { Problem } from "../core/check";
-import { colorVar, type LogEntry } from "../core/model";
+import type { LogEntry } from "../core/log";
+import { colorVar } from "../core/model";
 
 const SVG = "http://www.w3.org/2000/svg";
 const COLORS: Record<string, string> = {
@@ -20,7 +21,6 @@ function defaultColor(label: string): string {
 
 export const fill = (label: string) => `var(${colorVar(label)}, ${defaultColor(label)})`;
 
-/** Something that draws the applications and follows their changes. */
 export interface Renderer {
   mount(): void;
   unmount(): void;
@@ -34,7 +34,6 @@ export function svgEl<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Recor
   return el;
 }
 
-/** The button with the number of notes that need attention; nothing if all are fine. */
 export function showAttention(el: HTMLElement | undefined, plugin: JobVaultPlugin, problems: Problem[]) {
   el?.empty();
   if (!el || !problems.length) return;
@@ -42,7 +41,11 @@ export function showAttention(el: HTMLElement | undefined, plugin: JobVaultPlugi
     .addEventListener("click", () => plugin.showProblems(problems));
 }
 
-/** Keep a tooltip next to the pointer, inside the window. */
+/** Keep clicks on a chart from putting the editor cursor into its code block in Live Preview. */
+export function keepClicks(el: Element) {
+  for (const ev of ["mousedown", "click"]) el.addEventListener(ev, (e) => e.stopPropagation());
+}
+
 export function moveTip(tip: HTMLElement, e: MouseEvent) {
   const pad = 14, win = activeWindow;
   const w = tip.offsetWidth, h = tip.offsetHeight;

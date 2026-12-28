@@ -2,12 +2,11 @@ import { daysSince, MONTHS, shortDate } from "../core/dates";
 import { reason, type Job } from "../core/model";
 import { buildTimeline, shapeRow, timeRange, type TimelineRow } from "../core/timeline";
 import type JobVaultPlugin from "../main";
-import { fill, logText, moveTip, showAttention, svgEl, type Renderer } from "./draw";
+import { fill, keepClicks, logText, moveTip, showAttention, svgEl, type Renderer } from "./draw";
 
 const AXIS_H = 32, ROW_H = 28, CLOSED_ROW_H = 20, HEAD_H = 34, MIN_W = 560;
 let gradients = 0;
 
-/** Draws one row per application over time, and keeps it in sync with the notes and the element size. */
 export class TimelineRenderer implements Renderer {
   private jobs: Job[] | null = null;
   private rows: Element[][] = [];
@@ -72,6 +71,7 @@ export class TimelineRenderer implements Renderer {
 
     const canvas = el.createDiv({ cls: "jobvault-timeline-canvas" });
     canvas.setCssStyles({ width: `${W}px`, height: `${H}px` });
+    keepClicks(canvas);
     const svg = svgEl("svg", { class: "jobvault-svg", width: W, height: H, viewBox: `0 0 ${W} ${H}` });
     canvas.appendChild(svg);
     this.axis(svg, x, t0, t1, left, H, now);
@@ -152,7 +152,6 @@ export class TimelineRenderer implements Renderer {
     }
   }
 
-  /** A gradient from the band's colour to nothing; returns its id. */
   private fade(parent: SVGElement, from: number, to: number, start: number, color: string): string {
     const id = `jobvault-fade-${gradients++}`;
     const grad = svgEl("linearGradient", { id, gradientUnits: "userSpaceOnUse", x1: from, x2: to, y1: 0, y2: 0 }, parent);

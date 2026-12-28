@@ -1,14 +1,14 @@
 import { Notice, Setting } from "obsidian";
 import { parseDate, today } from "../core/dates";
-import { addRound, appendLog, fmHas, setKey, stageAnchors } from "../core/edits";
-import { stageDates, stageIndex, statusOf, type Job } from "../core/model";
-import { allStatuses, FIELDS, newStatus } from "../core/settings";
+import { addRound, fmHas, setKey, stageAnchors } from "../core/edits";
+import { stageDates, stageIndex, type Job } from "../core/model";
+import { allStatuses, newStatus } from "../core/settings";
 import type JobVaultPlugin from "../main";
 import { FormModal, textField } from "../ui/modals";
 
 export function openStatusForm(plugin: JobVaultPlugin, job: Job) {
   const s = plugin.settings;
-  let status = statusOf(job) || newStatus(s);
+  let status = job.status || newStatus(s);
   let date = today();
   let note = "";
   let round = false;
@@ -35,15 +35,15 @@ export function openStatusForm(plugin: JobVaultPlugin, job: Job) {
   }, "Update", () => updateStatus(plugin, job, status, date, note, round)).open();
 }
 
-export async function updateStatus({ app, settings: s, store }: JobVaultPlugin, job: Job, status: string, date: string, note: string, round = false) {
+export async function updateStatus({ settings: s, store }: JobVaultPlugin, job: Job, status: string, date: string, note: string, round = false) {
   if (!parseDate(date)) throw new Error("the date is not valid");
   const i = stageIndex(status, s);
   const stage = s.stages[i];
-  await app.vault.process(store.fileOf(job), (t) => {
-    t = setKey(t, FIELDS.status, status);
+  await store.update(job, date, (t) => {
+    t = setKey(t, s.properties.status, status);
     if (stage && !stage.rounds && !fmHas(t, stage.property)) t = setKey(t, stage.property, date, stageAnchors(i, s));
     if (stage?.rounds && round && !fmHas(t, `${stage.property}1`)) t = addRound(t, i, date, s).text;
-    return appendLog(t, s.logHeading, date, note.trim() || `status → ${status}`);
+    return { text: t, log: note.trim() || `status → ${status}` };
   });
   new Notice(`${job.company}: ${status}`);
 }

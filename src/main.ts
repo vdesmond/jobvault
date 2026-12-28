@@ -5,13 +5,15 @@ import { openNewApplicationForm } from "./commands/new-application";
 import { openStaleList } from "./commands/stale";
 import { openStatusForm } from "./commands/status";
 import type { Problem } from "./core/check";
-import { endStep, hasApplied, hint, stageDates, statusOf, type Job } from "./core/model";
+import { endStep, hasApplied, hint, nextMeeting, stageDates, type Job } from "./core/model";
 import { newStatus, withDefaults, type JobVaultSettings } from "./core/settings";
 import { ApplicationStore } from "./store";
 import { fill, type Renderer } from "./ui/draw";
-import { FlowBlock } from "./ui/flow";
+import { ChartBlock } from "./ui/block";
+import { FlowRenderer } from "./ui/flow";
 import { AttentionModal, JobSuggest } from "./ui/modals";
 import { JobVaultSettingTab } from "./ui/settings-tab";
+import { TimelineRenderer } from "./ui/timeline";
 import { ApplicationView, VIEW_TYPE } from "./ui/view";
 
 export default class JobVaultPlugin extends Plugin {
@@ -25,7 +27,8 @@ export default class JobVaultPlugin extends Plugin {
     await this.loadSettings();
     this.addSettingTab(new JobVaultSettingTab(this.app, this));
     this.registerView(VIEW_TYPE, (leaf) => new ApplicationView(leaf, this));
-    this.registerMarkdownCodeBlockProcessor("jobvault-flow", (_src, el, ctx) => ctx.addChild(new FlowBlock(el, this)));
+    this.registerMarkdownCodeBlockProcessor("jobvault-flow", (_src, el, ctx) => ctx.addChild(new ChartBlock(el, new FlowRenderer(el, this))));
+    this.registerMarkdownCodeBlockProcessor("jobvault-timeline", (_src, el, ctx) => ctx.addChild(new ChartBlock(el, new TimelineRenderer(el, this))));
     this.addRibbonIcon("waypoints", "Open application flow", () => this.openFlow());
     this.addCommands();
     this.addFileMenu();
@@ -58,7 +61,7 @@ export default class JobVaultPlugin extends Plugin {
     new AttentionModal(this.app, problems, (path) => {
       const file = this.app.vault.getFileByPath(path);
       if (file) void this.app.workspace.getLeaf("tab").openFile(file);
-    }).open();
+    }, () => writeAgentInstructions(this)).open();
   }
 
   private async loadSettings() {
@@ -96,6 +99,8 @@ export default class JobVaultPlugin extends Plugin {
         const job = await this.store.get(folder);
         if (job) fn(job);
       };
+      const meeting = nextMeeting(this.store.frontmatterOf(folder), this.settings);
+      if (meeting) add("Join next interview", "video", () => window.open(meeting));
       add("Update status", "tag", withJob((j) => openStatusForm(this, j)));
       add("Add interview", "calendar-plus", withJob((j) => openInterviewForm(this, j)));
     }));
@@ -108,7 +113,8 @@ export default class JobVaultPlugin extends Plugin {
       if (paths.some((p) => this.store.contains(p))) refresh();
     };
     this.registerEvent(metadataCache.on("changed", (f) => {
-      if (!this.store.contains(f.path) || f.name !== this.settings.noteName) return;
+      if (f.path === this.store.instructionsPath) return refresh();
+      if (!this.store.isNote(f.path)) return;
       refresh();
       if (this.store.folderOf(f.path) === this.statusFolder) void this.updateStatusBar();
     }));
@@ -141,7 +147,6 @@ export default class JobVaultPlugin extends Plugin {
     this.app.workspace.onLayoutReady(() => void this.updateStatusBar());
   }
 
-  /** Show the status of the application the active note belongs to. */
   private async updateStatusBar() {
     const folder = this.store.folderOf(this.app.workspace.getActiveFile()?.path);
     this.statusFolder = folder;
@@ -151,7 +156,7 @@ export default class JobVaultPlugin extends Plugin {
     el.empty();
     if (!job) return el.hide();
     const s = this.settings;
-    const status = statusOf(job) || newStatus(s);
+    const status = job.status || newStatus(s);
     const at = endStep(status, s);
     el.createSpan({ cls: "jobvault-status-dot" }).setCssStyles({ backgroundColor: fill(at.label) });
     el.createSpan({ text: status });
@@ -161,7 +166,6 @@ export default class JobVaultPlugin extends Plugin {
     el.show();
   }
 
-  /** Run `fn` on the application of the active note, or on one picked from a list. */
   private async withJob(fn: (job: Job) => void, filter: (job: Job) => boolean = () => true) {
     const jobs = (await this.store.recent()).filter(filter);
     const active = this.store.folderOf(this.app.workspace.getActiveFile()?.path);

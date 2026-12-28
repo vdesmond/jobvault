@@ -38,12 +38,17 @@ export class FormModal extends Modal {
   onOpen() {
     this.titleEl.setText(this.title);
     this.build(this.contentEl);
+    let busy = false;
     const submit = async () => {
+      if (busy) return;
+      busy = true;
       try {
         await this.onSubmit();
         this.close();
       } catch (e) {
         showError(e);
+      } finally {
+        busy = false;
       }
     };
     new Setting(this.contentEl).addButton((b) => b.setButtonText(this.submitText).setCta().onClick(submit));
@@ -80,17 +85,44 @@ export function textField(el: HTMLElement, name: string, value: string, onChange
     });
 }
 
-/** Notes the flow cannot read as intended, each with the reasons. */
+export class ConfirmModal extends Modal {
+  constructor(app: App, private title: string, private text: string, private confirmText: string, private onConfirm: () => Promise<void>) {
+    super(app);
+  }
+
+  onOpen() {
+    this.titleEl.setText(this.title);
+    this.contentEl.createEl("p", { text: this.text });
+    new Setting(this.contentEl)
+      .addButton((b) => b.setButtonText("Leave as is").onClick(() => this.close()))
+      .addButton((b) => b.setButtonText(this.confirmText).setCta().onClick(() => {
+        this.close();
+        this.onConfirm().catch(showError);
+      }));
+  }
+
+  onClose() {
+    this.contentEl.empty();
+  }
+}
+
 export class AttentionModal extends Modal {
-  constructor(app: App, private problems: Problem[], private onOpenNote: (path: string) => void) {
+  constructor(app: App, private problems: Problem[], private onOpenNote: (path: string) => void, private onWriteInstructions: () => Promise<void>) {
     super(app);
   }
 
   onOpen() {
     this.titleEl.setText("Needs attention");
-    for (const { folder, path, issues } of this.problems) {
+    for (const { folder, path, issues, instructions } of this.problems) {
       const s = new Setting(this.contentEl).setName(folder);
       for (const text of issues) s.descEl.createDiv({ text });
+      if (instructions)
+        s.addButton((b) => b.setButtonText("Update").setCta().onClick(async () => {
+          b.setDisabled(true);
+          await this.onWriteInstructions();
+          s.settingEl.remove();
+          if (this.problems.length === 1) this.close();
+        }));
       if (path)
         s.addButton((b) => b.setButtonText("Open").onClick(() => {
           this.close();
@@ -136,8 +168,14 @@ export class StaleModal extends Modal {
       s.addButton((b) => b.setButtonText("Open").onClick((e) => this.onOpenJob(item.job, e)));
       s.addButton((b) =>
         b.setButtonText(`Mark ${this.outcome}`).setWarning().onClick(async () => {
-          await this.onMark(item);
-          s.settingEl.remove();
+          b.setDisabled(true);
+          try {
+            await this.onMark(item);
+            s.settingEl.remove();
+          } catch (e) {
+            b.setDisabled(false);
+            showError(e);
+          }
         }),
       );
     }

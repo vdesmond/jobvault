@@ -1,14 +1,15 @@
-import { allStatuses, FIELDS, newStatus, type JobVaultSettings } from "./settings";
+import { meetingKey } from "./model";
+import { allStatuses, newStatus, type JobVaultSettings } from "./settings";
 
 const START = "<!-- jobvault:start (generated: edits between these markers are overwritten) -->";
 const END = "<!-- jobvault:end -->";
 const code = (x: string) => `\`${x}\``;
 
-/** The note format for an agent, written from the settings. */
 export function agentInstructions(s: JobVaultSettings): string {
   const [first] = s.stages;
   const firstKey = first.rounds ? `${first.property}1` : first.property;
   const saved = newStatus(s);
+  const note = s.noteName.replace(/(\.md)?$/i, ".md");
   const rounds = s.stages.filter((x) => x.rounds);
   const example = rounds[rounds.length - 1];
   const stageRow = (x: (typeof s.stages)[number]) =>
@@ -18,19 +19,19 @@ export function agentInstructions(s: JobVaultSettings): string {
 
   return `# Job applications
 
-Each application is one folder here, named \`${s.folderPattern}\`, with its tracking note in \`${s.noteName}\`.
+Each application is one folder here, named \`${s.folderPattern}\`, with its tracking note in \`${note}\`${note.includes("{") ? " (the same values as in the folder name)" : ""}.
 The JobVault plugin for Obsidian draws its diagram from these notes, so keep to the format below.
 
 ## The note
 
 \`\`\`markdown
 ---
-${FIELDS.company}: Northwind Signal
-${FIELDS.role}: Firmware Intern
-${FIELDS.location}: New York
-${FIELDS.status}: ${first.status}
+${s.properties.company}: Northwind Signal
+${s.properties.role}: Firmware Intern
+${s.properties.location}: New York
+${s.properties.status}: ${first.status}
 ${firstKey}: 2026-11-10${first.rounds ? "T10:00:00" : ""}
-${FIELDS.url}: "https://example.com/job"
+${s.properties.url}: "https://example.com/job"
 ---
 
 The job listing.
@@ -41,7 +42,7 @@ The job listing.
 \`\`\`
 
 - Use exactly one of these statuses, spelled as here: ${allStatuses(s).map(code).join(", ")}.
-- ${code(FIELDS.rating)}, if used, is a plain number without quotes: ${code(`${FIELDS.rating}: 4`)}.
+- ${code(s.properties.rating)}, if used, is a plain number without quotes: ${code(`${s.properties.rating}: 4`)}.
 - Leave other properties and the text of the note as they are.
 
 ## Stages
@@ -57,15 +58,14 @@ ${s.stages.map(stageRow).join("\n")}
 
 ## Log
 
-- Every change also adds one line at the end of the note: \`- YYYY-MM-DD what happened\`. Newest last, one line per event.
-- \`## ${s.logHeading}\` stays the last section of the note.
+- Every change also adds one line at the end of the \`## ${s.logHeading}\` section: \`- YYYY-MM-DD what happened\`. Newest last, one line per event.
 - For an outcome, say why in the line (for example the reason given in the email).
 
 ## Common tasks
 
-- **New application**: create the folder and \`${s.noteName}\`${s.templatePath ? ` (from \`${s.templatePath}\` in the vault, if it exists)` : ""} with status ${code(saved)}, paste the listing, add a log line.
+- **New application**: create the folder and \`${note}\`${s.templatePath ? ` (from \`${s.templatePath}\` in the vault, if it exists)` : ""} with status ${code(saved)}, paste the listing, add a log line.
 - **Applied**: status ${code(first.status)}, ${code(firstKey)}, log line.
-${example ? `- **${example.label} booked**: next free ${code(`${example.property}N`)}, status ${code(example.status)} unless it is already at a later stage, ${code(FIELDS.meeting)} for the call link, log line.\n` : ""}- **Closed**: status, log line with the reason. Nothing else changes.
+${example ? `- **${example.label} booked**: next free ${code(`${example.property}N`)}, status ${code(example.status)} unless it is already at a later stage, ${code(meetingKey(`${example.property}N`, s))} for the call link, log line.\n` : ""}- **Closed**: status, log line with the reason. Nothing else changes.
 
 Do not guess dates or outcomes: ask when they are not clear.
 `;
@@ -77,4 +77,9 @@ export function withInstructions(existing: string, instructions: string): string
   const a = existing.indexOf(START), b = existing.indexOf(END, a);
   if (a >= 0 && b >= 0) return existing.slice(0, a) + block + existing.slice(b + END.length);
   return existing.trim() ? `${existing.trimEnd()}\n\n${block}\n` : `${block}\n`;
+}
+
+export function instructionsOutdated(existing: string, s: JobVaultSettings): boolean {
+  const text = existing.replace(/\r\n/g, "\n");
+  return text.includes(START) && text.includes(END) && withInstructions(text, agentInstructions(s)) !== text;
 }

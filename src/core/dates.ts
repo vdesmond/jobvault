@@ -9,7 +9,6 @@ export function parseDate(value: string): Date | null {
   return new Date(+m[1], +m[2] - 1, +m[3], +(m[4] ?? 0), +(m[5] ?? 0), +(m[6] ?? 0));
 }
 
-/** True for a real calendar date, with or without a time. */
 export function isDate(value: string): boolean {
   const d = parseDate(value);
   return !!d && isoDate(d) === value.trim().slice(0, 10);

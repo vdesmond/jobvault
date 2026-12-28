@@ -1,6 +1,6 @@
 {
   "name": "jobvault",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "A minimal, opinionated job tracker with Sankey and timelines.",
   "main": "main.js",
   "type": "module",

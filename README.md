@@ -18,7 +18,7 @@ After which standard agentic flow works:
 
 When a note does not fit the format (an unknown status, a missing date, a rating stored as text, a log line without a date), the flow tab shows a **needs attention** button that lists what to fix.
 
-Please run the command again after changing the settings! It only replaces its own part of the file, so you can add your own rules around it. Everything also works by hand, with the [commands](#commands) below.
+After changing the settings, the same button reminds you when `AGENTS.md` no longer matches them and can update it. That only replaces its own part of the file, so you can add your own rules around it. Everything also works by hand, with the [commands](#commands) below.
 
 ## Flow
 
@@ -35,9 +35,12 @@ Interactions:
 - **Click** opens the note, or a menu when there are several.
 
 JobVault diagram(s) redraw by themselves whenever an application note changes.
-To put the diagram inside a note as well, add an empty code block:
+To put a diagram inside a note as well, add an empty code block with its name on the first line, right after the backticks:
 ````markdown
 ```jobvault-flow
+```
+
+```jobvault-timeline
 ```
 ````
 
@@ -82,8 +85,9 @@ status: interview
 applied: 2026-11-10
 offered:
 interview_1: 2026-12-07T11:30:00
+interview_1_meeting: "https://…"
 interview_2: 2026-12-16T10:00:00
-meeting: "https://…"
+interview_2_meeting: "https://…"
 prep: true
 url: "https://…"
 ---
@@ -103,29 +107,29 @@ The plugin has certain expectations and assumptions:
 
 - An application **reached a stage** if the stage's property is set (`offered`, any `interview_N`, …) or its status is that stage's right now. Keep the property when the status moves on.
 - Only applications with an `applied` date are drawn.
-- The **log** is a list of `- YYYY-MM-DD text` lines under its heading, and that heading is the last section of the note: commands append there.
+- The **log** is a list of `- YYYY-MM-DD text` lines under its heading, anywhere in the note. It ends at the next heading of the same level.
 
-Folder names, the note name, the log heading, the stages with their statuses and properties, and the outcomes are settings. The other property names (`company`, `role`, `url`, …) are fixed.
+Folder names, the note name, the log heading, the stages with their statuses and properties, the outcomes and the other property names (`company`, `role`, `url`, …) are settings.
 
 ## Commands
 
 | Command | Function |
 | --- | --- |
 | **Update status** | Sets the status and appends a dated log line (your note, or "status → x"). The first time an application reaches a stage, it also fills that stage's date (for a stage with rounds, only if you ask) |
-| **Add interview** | Fills the next free `interview_N` with the date and time, the meeting link, sets the status to interview (unless it is already at a later stage), creates an interview prep note and appends a log line. Works for any stage with rounds, such as an OA. |
+| **Add interview** | Fills the next free `interview_N` with the date and time, the meeting link of that round (`interview_N_meeting`), sets the status to interview (unless it is already at a later stage), creates an interview prep note and appends a log line. Works for any stage with rounds, such as an OA. |
 | **New application** | Creates the folder (from a specified pattern) and the note from your template, and can copy files such as the résumé and cover letter from an earlier application to tailor. |
 | **Stale applications** | Lists applications still at the first stage with no log activity for 30 days (configurable), each with *Open* and *Mark ghosted* buttons. |
 | **Open application flow** | Opens the diagram in its own tab, or switches to it. Also on the ribbon. |
 | **Write agent instructions** | Writes or updates `AGENTS.md` in the applications folder. Also a button in the settings. |
 
-The same actions are on the right-click menu of an application folder (or any file in it) in the file explorer, and **New application** on the applications folder itself. When the open note belongs to an application, the status bar shows its status, with the next interview date if there is one; click it to update the status.
+The same actions are on the right-click menu of an application folder (or any file in it) in the file explorer, and **New application** on the applications folder itself. **Join next interview** is there too when the next round has a meeting link. When the open note belongs to an application, the status bar shows its status, with the next interview date if there is one; click it to update the status.
 
 ## Settings
 
 | Setting | Default |
 | --- | --- |
 | Applications folder | `applications` |
-| Application note | `application.md` |
+| Application note (can use `{company}`, `{role}`, `{location}`) | `application.md` |
 | Template (`{{date}}` = today) | empty: a built-in one |
 | Folder name pattern | `{company} - {role} ({location})` |
 | Log heading | `Log` |
@@ -135,6 +139,7 @@ The same actions are on the right-click menu of an application folder (or any fi
 | Stages | Applied, OA, Interview, Offer (see below) |
 | Files copied by *New application* | `resume/resume.tex`, `cover-letter/cover-letter.tex` |
 | Stale after | 30 days |
+| Property names | `company`, `role`, `location`, `country`, `status`, `url`, `meeting`, `prep`, `rating` |
 
 ### Stages and outcomes
 

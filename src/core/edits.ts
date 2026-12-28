@@ -1,8 +1,15 @@
 // Line-level edits of a note's frontmatter and log. The YAML is never re-serialized, so the
 // user's own formatting (quoting, lists, comments) is left exactly as it was.
 
-import { escapeRe } from "./model";
-import { FIELDS, newStatus, type JobVaultSettings } from "./settings";
+import { appendLog, logLines } from "./log";
+import { escapeRe, meetingKey } from "./model";
+import { newStatus, type Field, type JobVaultSettings } from "./settings";
+
+/** Run an edit on `\n` line endings, and give a note with Windows ones its own back. */
+export function keepLineEndings(text: string, edit: (text: string) => string): string {
+  if (!text.includes("\r\n")) return edit(text);
+  return edit(text.replace(/\r\n/g, "\n")).replace(/\n/g, "\r\n");
+}
 
 interface Bounds {
   start: number;
@@ -33,7 +40,6 @@ export function fmHas(text: string, key: string): boolean {
   return !!b && new RegExp(`^${escapeRe(key)}:[ \\t]*\\S`, "m").test(text.slice(b.start, b.end));
 }
 
-/** The scalar value of `key:` in the frontmatter, unquoted; "" if missing. */
 export function fmGet(text: string, key: string): string {
   const b = fmBounds(text);
   const m = b && new RegExp(`^${escapeRe(key)}:[ \\t]*(.*)$`, "m").exec(text.slice(b.start, b.end));
@@ -73,36 +79,76 @@ export function setKey(text: string, key: string, value: string | number | boole
   return text.slice(0, b.start) + out + text.slice(b.end);
 }
 
-/** Append `- <date> <msg>` to the log, which is the last section of the note (created if missing). */
-export function appendLog(text: string, heading: string, date: string, msg: string): string {
-  const body = text.replace(/\s*$/, "");
-  const hasLog = new RegExp(`^#+ ${escapeRe(heading)}[ \\t]*$`, "m").test(body);
-  const sep = hasLog ? "\n" : `\n\n## ${heading}\n\n`;
-  return `${body}${sep}- ${date} ${msg.replace(/\s+/g, " ").trim()}\n`;
-}
-
-/** Fill `{{date}}` placeholders of a template. */
 export const fillTemplate = (template: string, date: string) => template.replace(/\{\{date\}\}/g, date);
+
+/** A round's properties, last one first: what comes next goes after its meeting link, if it has one. */
+const roundKeys = (key: string, s: JobVaultSettings) => [meetingKey(key, s), key];
 
 /** Properties a stage's own one goes after: those of the stages before it, latest first, then the status. */
 export function stageAnchors(stage: number, s: JobVaultSettings): string[] {
   const earlier = s.stages.slice(0, stage).reverse();
-  return [...earlier.flatMap((x) => (x.rounds ? [9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) => `${x.property}${n}`) : [x.property])), FIELDS.status];
+  return [...earlier.flatMap((x) => (x.rounds ? [9, 8, 7, 6, 5, 4, 3, 2, 1].flatMap((n) => roundKeys(`${x.property}${n}`, s)) : [x.property])), s.properties.status];
 }
 
-/** Record the next round of a stage. */
 export function addRound(text: string, stage: number, value: string, s: JobVaultSettings): { text: string; key: string; round: number } {
   const { property } = s.stages[stage];
   let round = 1;
   while (fmHas(text, `${property}${round}`)) round++;
   const key = `${property}${round}`;
-  return { text: setKey(text, key, value, [`${property}${round - 1}`, ...stageAnchors(stage, s)]), key, round };
+  return { text: setKey(text, key, value, [...roundKeys(`${property}${round - 1}`, s), ...stageAnchors(stage, s)]), key, round };
+}
+
+function defaultFrontmatter(s: JobVaultSettings): string {
+  const [first] = s.stages;
+  const p = s.properties;
+  const keys = [p.company, p.role, p.location, p.country, p.status, ...(first.rounds ? [] : [first.property]), p.url];
+  return `---\n${keys.map((k) => (k === p.status ? `${k}: ${newStatus(s)}` : `${k}:`)).join("\n")}\n---\n`;
 }
 
 /** The note of a new application when the user has no template. */
-export function defaultTemplate(s: JobVaultSettings): string {
-  const [first] = s.stages;
-  const keys = [FIELDS.company, FIELDS.role, FIELDS.location, FIELDS.country, FIELDS.status, ...(first.rounds ? [] : [first.property]), FIELDS.url];
-  const properties = keys.map((k) => (k === FIELDS.status ? `${k}: ${newStatus(s)}` : `${k}:`)).join("\n");
-  return `---\n${properties}\n---\n\n## ${s.logHeading}\n\n- {{date}} saved listing\n`;
+export const defaultTemplate = (s: JobVaultSettings) => `${defaultFrontmatter(s)}\n## ${s.logHeading}\n\n- {{date}} saved listing\n`;
+
+/** A new note from a template, which may lack the frontmatter, the status or the log. */
+export function newNote(template: string, date: string, s: JobVaultSettings): string {
+  let text = fillTemplate(template.replace(/\r\n/g, "\n"), date);
+  if (!fmBounds(text)) text = `${defaultFrontmatter(s)}\n${text}`;
+  if (!fmHas(text, s.properties.status)) text = setKey(text, s.properties.status, newStatus(s));
+  return logLines(text, s.logHeading) ? text : appendLog(text, s.logHeading, date, "saved listing");
+}
+
+/** Rename top-level properties. One whose new name already has a value is left alone. */
+export function renameKeys(text: string, rename: (key: string) => string): string {
+  const b = fmBounds(text);
+  if (!b) return text;
+  const lines = text.slice(b.start, b.end).split("\n");
+  const keyOf = (l: string) => l.match(/^([^\s:#-][^:]*):/)?.[1];
+  const drop = new Set<number>();
+  const out = lines.map((l) => {
+    const key = keyOf(l);
+    const to = key && rename(key);
+    if (!key || !to || to === key || fmHas(text, to)) return l;
+    const taken = lines.findIndex((x) => keyOf(x) === to);
+    if (taken >= 0) {
+      if (/^(\s|-\s)/.test(lines[taken + 1] ?? "")) return l; // a list or a nested value
+      drop.add(taken);
+    }
+    return to + l.slice(key.length);
+  });
+  return text.slice(0, b.start) + out.filter((_, i) => !drop.has(i)).join("\n") + text.slice(b.end);
+}
+
+export const renameStatus = (text: string, from: string, to: string, s: JobVaultSettings) =>
+  fmGet(text, s.properties.status) === from ? setKey(text, s.properties.status, to) : text;
+
+/** The new name of a key when a stage's property changes, with all its rounds and their meeting links. */
+export function stageKeyRename(from: string, to: string, rounds: boolean, s: JobVaultSettings) {
+  const re = new RegExp(`^${escapeRe(from)}(${rounds ? `\\d+(?:_${escapeRe(s.properties.meeting)})?` : ""})$`);
+  return (key: string) => key.replace(re, (_, rest: string) => to + rest);
+}
+
+/** The new name of a key when a property outside the stages changes. The rounds carry the name of the meeting one. */
+export function fieldKeyRename(field: Field, from: string, to: string, s: JobVaultSettings) {
+  const prefixes = field === "meeting" ? s.stages.filter((x) => x.rounds).map((x) => `${escapeRe(x.property)}\\d+_`) : [];
+  const re = new RegExp(`^(${["", ...prefixes].join("|")})${escapeRe(from)}$`);
+  return (key: string) => key.replace(re, (_, prefix: string) => prefix + to);
 }

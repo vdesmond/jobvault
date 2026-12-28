@@ -1,12 +1,10 @@
-import { MarkdownRenderChild } from "obsidian";
 import { layoutFlow, NODE_W } from "../core/flow-layout";
 import { buildFlow, hint, lastActivity, rankNodes, reason, type Flow, type FlowNode, type Job } from "../core/model";
 import type JobVaultPlugin from "../main";
-import { fill, logText, moveTip, showAttention, svgEl, type Renderer } from "./draw";
+import { fill, keepClicks, logText, moveTip, showAttention, svgEl, type Renderer } from "./draw";
 
 const BLOCK_H = 380, MIN_H = 300, TIP_MAX = 15;
 
-/** Draws the Sankey into an element and keeps it in sync with the notes and the element size. */
 export class FlowRenderer implements Renderer {
   private jobs: Job[] | null = null;
   private flow: Flow | null = null;
@@ -94,8 +92,7 @@ export class FlowRenderer implements Renderer {
       svgEl("tspan", { class: "jobvault-name" }, t).textContent = n.label;
       svgEl("tspan", { class: "jobvault-count", dx: 5 }, t).textContent = String(n.jobs.length);
     }
-    // Keep clicks from putting the editor cursor into the code block in Live Preview.
-    for (const ev of ["mousedown", "click"]) svg.addEventListener(ev, (e) => e.stopPropagation());
+    keepClicks(svg);
     el.appendChild(svg);
   }
 
@@ -138,20 +135,5 @@ export class FlowRenderer implements Renderer {
     }
     if (jobs.length > TIP_MAX) tip.createDiv({ cls: "jobvault-tip-more", text: `+${jobs.length - TIP_MAX} more · click to list` });
     tip.addClass("is-visible");
-  }
-}
-
-/** The ```jobvault-flow``` code block. */
-export class FlowBlock extends MarkdownRenderChild {
-  private renderer: FlowRenderer;
-  constructor(el: HTMLElement, plugin: JobVaultPlugin) {
-    super(el);
-    this.renderer = new FlowRenderer(el, plugin);
-  }
-  onload() {
-    this.renderer.mount();
-  }
-  onunload() {
-    this.renderer.unmount();
   }
 }
